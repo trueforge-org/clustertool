@@ -150,7 +150,12 @@ to the same alias on control-plane nodes. Worker nodes do not receive
 the VIP configuration.
 
 ClusterTool substitutes variables as entered; it does not create `_IP`,
-`_CIDR` or `_NETMASK` variants. The VIP must differ from the node addresses.
+`_CIDR` or `_NETMASK` variants. The VIP must differ from the node addresses,
+with one exception: it may equal `CONTROL1IP` to run without a floating VIP.
+In that case ClusterTool leaves out `Layer2VIPConfig` documents that reference
+`${VIP}` (such as `patches/control-plane/40-vip.yaml`) and logs a warning. All
+Kubernetes API connections then go directly to `CONTROL1IP`, which is not
+highly available.
 
 To add a node, add its entry and address variable, then create
 `patches/nodes/<name>/` using the starter node files. Adjust its hostname,

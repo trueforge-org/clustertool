@@ -90,7 +90,7 @@ func TestOptionalSettingsValidation(t *testing.T) {
 		{name: "VIP in former range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"VIP": "192.0.2.105"}},
 		{name: "gateway in former range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"GATEWAY": "192.0.2.105"}},
 		{name: "node in former range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"CONTROL1IP": "192.0.2.105"}},
-		{name: "VIP node conflict without range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"VIP": "192.0.2.11"}, want: "overlaps VIP"},
+		{name: "VIP equals CONTROL1IP", omit: []string{"METALLB_RANGE"}, values: map[string]string{"VIP": "192.0.2.11"}},
 		{name: "gateway node conflict without range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"GATEWAY": "192.0.2.11"}, want: "gateway"},
 		{name: "node pod network conflict without range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"PODNET": "192.0.2.11/32"}, want: "node cp management address conflicts with PODNET"},
 		{name: "VIP service network conflict without range", omit: []string{"METALLB_RANGE"}, values: map[string]string{"SVCNET": "192.0.2.10/32"}, want: "VIP cannot be in SVCNET"},

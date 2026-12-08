@@ -3,14 +3,18 @@ package talosconfig
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/embed"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
 	"github.com/trueforge-org/clustertool/pkg/helper"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -105,12 +109,29 @@ func renderPatchDirs(workDir string, dirs []string, env map[string]string) ([]st
 		}
 	}
 
+	// With VIP equal to CONTROL1IP no floating VIP is configured, so documents that
+	// would create the VIP interface are left out.
+	skipVIP := helper.VIPMatchesControl1IP(env)
 	rendered := make([]string, 0, len(sourceFiles))
-	for index, source := range sourceFiles {
+	for _, source := range sourceFiles {
 		raw, err := os.ReadFile(source)
 		if err != nil {
 			return nil, err
 		}
+		if skipVIP {
+			kept, dropped, err := filterVIPDocuments(raw)
+			if err != nil {
+				return nil, fmt.Errorf("read Talos document %s: %w", source, err)
+			}
+			if dropped > 0 {
+				log.Warn().Msgf("Leaving out %d Layer2VIPConfig document(s) referencing ${VIP} from %s because VIP equals CONTROL1IP; all connections go to CONTROL1IP instead", dropped, source)
+			}
+			if len(bytes.TrimSpace(kept)) == 0 {
+				continue
+			}
+			raw = kept
+		}
+		index := len(rendered)
 		content, err := helper.RenderYAML(raw, env)
 		if err != nil {
 			return nil, fmt.Errorf("render Talos document %s: %w", source, err)
@@ -123,6 +144,69 @@ func renderPatchDirs(workDir string, dirs []string, env map[string]string) ([]st
 	}
 
 	return rendered, nil
+}
+
+var vipReference = regexp.MustCompile(`\$\{VIP\}`)
+
+// filterVIPDocuments drops Layer2VIPConfig documents that reference ${VIP}.
+// Other documents, including Layer2VIPConfig with a fixed address, are kept.
+func filterVIPDocuments(raw []byte) ([]byte, int, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	dropped := 0
+	for {
+		var doc yaml.Node
+		if err := dec.Decode(&doc); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, 0, err
+		}
+		if isVIPDocument(&doc) {
+			dropped++
+			continue
+		}
+		if err := enc.Encode(&doc); err != nil {
+			return nil, 0, err
+		}
+	}
+	if err := enc.Close(); err != nil {
+		return nil, 0, err
+	}
+	if dropped == 0 {
+		return raw, 0, nil
+	}
+	return out.Bytes(), dropped, nil
+}
+
+func isVIPDocument(doc *yaml.Node) bool {
+	root := doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	if root.Kind != yaml.MappingNode {
+		return false
+	}
+	isLayer2 := false
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "kind" && root.Content[i+1].Value == "Layer2VIPConfig" {
+			isLayer2 = true
+		}
+	}
+	return isLayer2 && referencesVIP(root)
+}
+
+func referencesVIP(n *yaml.Node) bool {
+	if n.Kind == yaml.ScalarNode && vipReference.MatchString(n.Value) {
+		return true
+	}
+	for _, child := range n.Content {
+		if referencesVIP(child) {
+			return true
+		}
+	}
+	return false
 }
 
 func runTalosctl(args ...string) error {

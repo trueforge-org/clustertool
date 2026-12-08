@@ -139,9 +139,11 @@ func CheckEnvVariables() error {
 			}
 		}
 	}
+	// A VIP equal to CONTROL1IP means no floating VIP: the API is reached directly on control-1.
+	vipIsControl1 := helper.VIPMatchesControl1IP(helper.TalEnv)
 	for _, node := range inv.Nodes {
 		ip := netip.MustParseAddr(node.Address).Unmap()
-		if ip == addresses["VIP"] || ip == addresses["GATEWAY"] {
+		if ip == addresses["GATEWAY"] || (ip == addresses["VIP"] && !vipIsControl1) {
 			return fmt.Errorf("node %s management address overlaps VIP or gateway", node.Name)
 		}
 		if inRange(ip) {
@@ -165,6 +167,18 @@ func CheckEnvVariables() error {
 		}
 		if hasMetalLBRange && (prefix.Contains(net.ParseIP(start.String())) || prefix.Contains(net.ParseIP(end.String())) || inRange(netip.MustParseAddr(prefix.IP.String()).Unmap())) {
 			return fmt.Errorf("METALLB_RANGE overlaps %s", key)
+		}
+	}
+	if vipIsControl1 {
+		log.Warn().Msgf("VIP (%s) equals CONTROL1IP: no floating VIP is being configured. All Kubernetes API connections will instead go directly to CONTROL1IP. Layer2VIPConfig patch documents that reference ${VIP} are left out when rendering Talos configs; other patch documents, including Layer2VIPConfig documents with a fixed address, are kept.", helper.TalEnv["VIP"])
+		controlPlanes := 0
+		for _, node := range inv.Nodes {
+			if node.Role == "control-plane" {
+				controlPlanes++
+			}
+		}
+		if controlPlanes > 1 {
+			log.Warn().Msg("The Kubernetes API endpoint is not highly available: it depends on CONTROL1IP staying up. Set VIP to a separate address to get a floating VIP.")
 		}
 	}
 	return nil
