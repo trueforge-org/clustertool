@@ -207,3 +207,66 @@ func TestMultiNodeGenerationIntegration(t *testing.T) {
 		t.Fatal("cluster identity changed")
 	}
 }
+
+func TestGenerationWithoutVIPIntegration(t *testing.T) {
+	if os.Getenv("TALOSCTL_INTEGRATION") != "1" {
+		t.Skip("requires real talosctl")
+	}
+	multiFixture(t)
+	delete(helper.TalEnv, "VIP")
+	delete(helper.TalEnv, "CONTROL1IP")
+	// Custom names and literal addresses prove the endpoint comes from inventory.
+	configPath := filepath.Join(helper.TalosPath, "clustertool.yaml")
+	source, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for old, name := range map[string]string{"control-1": "zulu", "control-2": "alpha"} {
+		source = bytes.ReplaceAll(source, []byte(old), []byte(name))
+		if err := os.Rename(filepath.Join(helper.TalosPath, "patches", "nodes", old), filepath.Join(helper.TalosPath, "patches", "nodes", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(configPath, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(helper.TalosPath, "patches", "control-plane", "40-vip.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	for _, relative := range []string{"all/10-cluster.yaml", "control-plane/10-kubernetes.yaml"} {
+		path := filepath.Join(helper.TalosPath, "patches", relative)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Remove only the VIP SAN entry; keep all other patch documents active.
+		data = bytes.ReplaceAll(data, []byte("- ${VIP}"), []byte("# - ${VIP}"))
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := EnsureSecrets(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alpha", "zulu", "worker-1"} {
+		data, err := os.ReadFile(filepath.Join(helper.TalosGenerated, name+".yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs := readDocuments(t, data)
+		if got := docs["KubeClusterConfig/"]["endpoint"]; got != "https://192.0.2.12:6443" {
+			t.Fatalf("node %s: unexpected Kubernetes API endpoint: %v", name, got)
+		}
+		for key := range docs {
+			if strings.HasPrefix(key, "Layer2VIPConfig/") {
+				t.Fatalf("node %s: unexpected VIP configuration", name)
+			}
+		}
+		if docs["KubeNetworkConfig/"] == nil || (name != "worker-1" && docs["KubeTalosAPIAccessConfig/"] == nil) {
+			t.Fatalf("node %s: remaining patch documents were lost", name)
+		}
+	}
+}

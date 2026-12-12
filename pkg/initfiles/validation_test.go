@@ -1,12 +1,15 @@
 package initfiles
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/helper"
 	"gopkg.in/yaml.v3"
 )
@@ -75,7 +78,7 @@ func TestOptionalSettingsValidation(t *testing.T) {
 	for key, value := range base {
 		t.Setenv(key, value)
 	}
-	optionalKeys := []string{"METALLB_RANGE", "ENVOY_INTERNAL_IP", "ENVOY_EXTERNAL_IP", "BLOCKY_IP", "HEADLAMP_IP", "DOMAIN_0", "DOMAIN_0_EMAIL", "DOMAIN_0_CLOUDFLARE_TOKEN", "GIT_REPOSITORY"}
+	optionalKeys := []string{"VIP", "METALLB_RANGE", "ENVOY_INTERNAL_IP", "ENVOY_EXTERNAL_IP", "BLOCKY_IP", "HEADLAMP_IP", "DOMAIN_0", "DOMAIN_0_EMAIL", "DOMAIN_0_CLOUDFLARE_TOKEN", "GIT_REPOSITORY"}
 	type testCase struct {
 		name   string
 		values map[string]string
@@ -84,6 +87,10 @@ func TestOptionalSettingsValidation(t *testing.T) {
 	}
 	cases := []testCase{
 		{name: "all settings present"},
+		{name: "invalid VIP", values: map[string]string{"VIP": "invalid"}, want: "VIP must be an IP address"},
+		{name: "VIP with subnet prefix", values: map[string]string{"VIP": "192.0.2.10/24"}, want: "VIP must be an IP address"},
+		{name: "VIP with zone", values: map[string]string{"VIP": "fe80::1%eth0"}, want: "VIP must be an IP address"},
+		{name: "blank VIP", values: map[string]string{"VIP": "  "}, want: "VIP must be an IP address"},
 		{name: "blank Git repository", values: map[string]string{"GIT_REPOSITORY": "  "}, want: "GIT_REPOSITORY cannot be empty"},
 		{name: "all optional settings absent", omit: optionalKeys},
 		{name: "range absent", omit: []string{"METALLB_RANGE"}},
@@ -105,7 +112,7 @@ func TestOptionalSettingsValidation(t *testing.T) {
 			testCase{name: key + " empty", values: map[string]string{key: ""}, want: key},
 		)
 	}
-	for _, key := range []string{"VIP", "GATEWAY", "PODNET", "SVCNET"} {
+	for _, key := range []string{"GATEWAY", "PODNET", "SVCNET"} {
 		cases = append(cases,
 			testCase{name: key + " still required", omit: []string{key}, want: key + " cannot be empty"},
 		)
@@ -233,6 +240,72 @@ func TestNetworkValidationRetainsAllNodeChecks(t *testing.T) {
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %s, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestMissingVIPMessages(t *testing.T) {
+	oldFile, oldTalos, oldEnv, oldLogger := helper.ClusterSettingsFile, helper.TalosPath, helper.TalEnv, log.Logger
+	t.Cleanup(func() {
+		helper.ClusterSettingsFile, helper.TalosPath, helper.TalEnv, log.Logger = oldFile, oldTalos, oldEnv, oldLogger
+	})
+	for _, tc := range []struct {
+		name, nodes, endpoint     string
+		withVIP, wantMultiWarning bool
+	}{
+		{name: "single control-plane", endpoint: "https://192.0.2.11:6443"},
+		{name: "workers do not count", nodes: "  - {name: aardvark, role: worker, address: 192.0.2.21}\n", endpoint: "https://192.0.2.11:6443"},
+		{name: "multiple control-planes", nodes: "  - {name: zulu, role: control-plane, address: 192.0.2.12}\n", endpoint: "https://192.0.2.11:6443", wantMultiWarning: true},
+		{name: "VIP configured", nodes: "  - {name: zulu, role: control-plane, address: 192.0.2.12}\n", withVIP: true},
+		{name: "IPv6 endpoint", endpoint: "https://[2001:db8::11]:6443"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			helper.TalosPath = t.TempDir()
+			helper.ClusterSettingsFile = filepath.Join(helper.TalosPath, "cluster-secrets.sops.yaml")
+			for _, name := range []string{"alpha", "zulu", "aardvark"} {
+				if err := os.MkdirAll(filepath.Join(helper.TalosPath, "patches", "nodes", name), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config := "apiVersion: clustertool/v1\nkind: ClusterConfig\nclusterName: homelab\ntalosVersion: v1.14.0\nkubernetesVersion: v1.37.0\nnodes:\n" + tc.nodes + "  - {name: alpha, role: control-plane, address: 192.0.2.11}\n"
+			if tc.name == "IPv6 endpoint" {
+				config = strings.ReplaceAll(config, "192.0.2.11", "2001:db8::11")
+			}
+			if err := os.WriteFile(filepath.Join(helper.TalosPath, "clustertool.yaml"), []byte(config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			values := map[string]string{"GATEWAY": "192.0.2.1", "PODNET": "198.51.100.0/24", "SVCNET": "203.0.113.0/24"}
+			if tc.withVIP {
+				values["VIP"] = "192.0.2.10"
+			}
+			for key, value := range values {
+				t.Setenv(key, value)
+			}
+			data, err := yaml.Marshal(map[string]any{"stringData": values})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(helper.ClusterSettingsFile, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			log.Logger = zerolog.New(&output)
+			if err := CheckEnvVariables(); err != nil {
+				t.Fatal(err)
+			}
+			messages := output.String()
+			if got := strings.Contains(messages, `"level":"warn","message":"VIP is not configured;`); got == tc.withVIP {
+				t.Fatalf("unexpected VIP warning: %s", messages)
+			}
+			if !tc.withVIP && (!strings.Contains(messages, "control-plane alpha") || !strings.Contains(messages, tc.endpoint)) {
+				t.Fatalf("missing selected node and endpoint: %s", messages)
+			}
+			if got := strings.Contains(messages, `"level":"warn","message":"Multiple control-plane nodes`); got != tc.wantMultiWarning {
+				t.Fatalf("want warning %v, got %s", tc.wantMultiWarning, messages)
+			}
+			if tc.wantMultiWarning && !strings.Contains(messages, "does not automatically fail over") {
+				t.Fatalf("warning did not explain loss of endpoint failover: %s", messages)
 			}
 		})
 	}
