@@ -2,6 +2,7 @@ package talosconfig
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -113,6 +114,19 @@ func renderPatchDirs(workDir string, dirs []string, env map[string]string) ([]st
 		}
 		content, err := helper.RenderYAML(raw, env)
 		if err != nil {
+			var missing *helper.UnresolvedVariableError
+			if errors.As(err, &missing) {
+				guidance := fmt.Sprintf("Define %s under stringData in %s, or update the referenced setting if you no longer need it.", missing.Name, filepath.ToSlash(helper.ClusterSettingsFile))
+				if missing.Name == "VIP" {
+					guidance += "\nTo run without a VIP:" +
+						"\n- talos/patches/control-plane/40-vip.yaml: remove the Layer2VIPConfig document; delete the file only if it contains nothing else." +
+						"\n- talos/patches/all/10-cluster.yaml: remove only the '- ${VIP}' entry under machine.certSANs; keep the rest of the file." +
+						"\n- talos/patches/control-plane/10-kubernetes.yaml: remove only the '- ${VIP}' entry under certExtraSANs; keep the rest of the file." +
+						"\n- Custom active patches: update settings that reference ${VIP}, or remove the configuration document that requires a VIP." +
+						"\nRun clustertool genconfig again after updating the patches."
+				}
+				err = fmt.Errorf("%w\n%s", err, guidance)
+			}
 			return nil, fmt.Errorf("render Talos document %s: %w", source, err)
 		}
 		target := filepath.Join(workDir, fmt.Sprintf("patch-%03d.yaml", index))

@@ -11,6 +11,15 @@ import (
 
 var yamlVariable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
+// UnresolvedVariableError identifies a variable missing from the substitution map.
+type UnresolvedVariableError struct {
+	Name string
+}
+
+func (err *UnresolvedVariableError) Error() string {
+	return fmt.Sprintf("unresolved variable %s", err.Name)
+}
+
 // RenderYAML substitutes variables in scalar values without changing YAML structure.
 // Values may contain quotes, colons or newlines.
 func RenderYAML(data []byte, env map[string]string) ([]byte, error) {
@@ -40,7 +49,7 @@ func RenderYAML(data []byte, env map[string]string) ([]byte, error) {
 					return value
 				})
 				if missing != "" {
-					return fmt.Errorf("unresolved variable %s", missing)
+					return &UnresolvedVariableError{Name: missing}
 				}
 			}
 			for _, child := range n.Content {
