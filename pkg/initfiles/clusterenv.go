@@ -169,7 +169,7 @@ func CheckEnvVariables() error {
 	}
 	if _, hasVIP := helper.TalEnv["VIP"]; !hasVIP {
 		node := inv.Bootstrap()
-		log.Info().Msgf("VIP is not configured; using control-plane %s at https://%s as the Kubernetes API endpoint", node.Name, net.JoinHostPort(node.Address, "6443"))
+		log.Warn().Msgf("VIP is not configured; using control-plane %s at https://%s as the Kubernetes API endpoint", node.Name, net.JoinHostPort(node.Address, "6443"))
 		if len(inv.Endpoints()) > 1 {
 			log.Warn().Msgf("Multiple control-plane nodes are configured without a VIP; the Kubernetes API endpoint depends on %s and does not automatically fail over if that node is unavailable", node.Name)
 		}

@@ -251,12 +251,12 @@ func TestMissingVIPMessages(t *testing.T) {
 		helper.ClusterSettingsFile, helper.TalosPath, helper.TalEnv, log.Logger = oldFile, oldTalos, oldEnv, oldLogger
 	})
 	for _, tc := range []struct {
-		name, nodes, endpoint string
-		withVIP, wantWarning  bool
+		name, nodes, endpoint     string
+		withVIP, wantMultiWarning bool
 	}{
 		{name: "single control-plane", endpoint: "https://192.0.2.11:6443"},
 		{name: "workers do not count", nodes: "  - {name: aardvark, role: worker, address: 192.0.2.21}\n", endpoint: "https://192.0.2.11:6443"},
-		{name: "multiple control-planes", nodes: "  - {name: zulu, role: control-plane, address: 192.0.2.12}\n", endpoint: "https://192.0.2.11:6443", wantWarning: true},
+		{name: "multiple control-planes", nodes: "  - {name: zulu, role: control-plane, address: 192.0.2.12}\n", endpoint: "https://192.0.2.11:6443", wantMultiWarning: true},
 		{name: "VIP configured", nodes: "  - {name: zulu, role: control-plane, address: 192.0.2.12}\n", withVIP: true},
 		{name: "IPv6 endpoint", endpoint: "https://[2001:db8::11]:6443"},
 	} {
@@ -295,16 +295,16 @@ func TestMissingVIPMessages(t *testing.T) {
 				t.Fatal(err)
 			}
 			messages := output.String()
-			if got := strings.Contains(messages, "VIP is not configured"); got == tc.withVIP {
-				t.Fatalf("unexpected VIP info message: %s", messages)
+			if got := strings.Contains(messages, `"level":"warn","message":"VIP is not configured;`); got == tc.withVIP {
+				t.Fatalf("unexpected VIP warning: %s", messages)
 			}
 			if !tc.withVIP && (!strings.Contains(messages, "control-plane alpha") || !strings.Contains(messages, tc.endpoint)) {
 				t.Fatalf("missing selected node and endpoint: %s", messages)
 			}
-			if got := strings.Contains(messages, `"level":"warn"`); got != tc.wantWarning {
-				t.Fatalf("want warning %v, got %s", tc.wantWarning, messages)
+			if got := strings.Contains(messages, `"level":"warn","message":"Multiple control-plane nodes`); got != tc.wantMultiWarning {
+				t.Fatalf("want warning %v, got %s", tc.wantMultiWarning, messages)
 			}
-			if tc.wantWarning && !strings.Contains(messages, "does not automatically fail over") {
+			if tc.wantMultiWarning && !strings.Contains(messages, "does not automatically fail over") {
 				t.Fatalf("warning did not explain loss of endpoint failover: %s", messages)
 			}
 		})

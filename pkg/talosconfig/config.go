@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/embed"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
 	"github.com/trueforge-org/clustertool/pkg/helper"
@@ -116,16 +117,25 @@ func renderPatchDirs(workDir string, dirs []string, env map[string]string) ([]st
 		if err != nil {
 			var missing *helper.UnresolvedVariableError
 			if errors.As(err, &missing) {
-				guidance := fmt.Sprintf("Define %s under stringData in %s, or update the referenced setting if you no longer need it.", missing.Name, filepath.ToSlash(helper.ClusterSettingsFile))
+				guidance := fmt.Sprintf("Define %s under stringData in:\n  %s\nOr update the referenced setting if you no longer need it.", missing.Name, filepath.ToSlash(helper.ClusterSettingsFile))
 				if missing.Name == "VIP" {
-					guidance += "\nTo run without a VIP:" +
-						"\n- talos/patches/control-plane/40-vip.yaml: remove the Layer2VIPConfig document; delete the file only if it contains nothing else." +
-						"\n- talos/patches/all/10-cluster.yaml: remove only the '- ${VIP}' entry under machine.certSANs; keep the rest of the file." +
-						"\n- talos/patches/control-plane/10-kubernetes.yaml: remove only the '- ${VIP}' entry under certExtraSANs; keep the rest of the file." +
-						"\n- Custom active patches: update settings that reference ${VIP}, or remove the configuration document that requires a VIP." +
+					guidance += "\n\nTo run without a VIP:\n" +
+						"\n- talos/patches/control-plane/40-vip.yaml" +
+						"\n  Remove the Layer2VIPConfig document." +
+						"\n  Delete the file only if it contains nothing else.\n" +
+						"\n- talos/patches/all/10-cluster.yaml" +
+						"\n  Remove only '- ${VIP}' under machine.certSANs." +
+						"\n  Keep the rest of the file.\n" +
+						"\n- talos/patches/control-plane/10-kubernetes.yaml" +
+						"\n  Remove only '- ${VIP}' under certExtraSANs." +
+						"\n  Keep the rest of the file.\n" +
+						"\n- Custom active patches" +
+						"\n  Update settings that reference ${VIP}," +
+						"\n  or remove the configuration document that requires a VIP.\n" +
 						"\nRun clustertool genconfig again after updating the patches."
 				}
-				err = fmt.Errorf("%w\n%s", err, guidance)
+				// ConsoleWriter quotes multiline error fields; keep guidance in the message.
+				log.Error().Msgf("Missing variable %s in %s.\n%s", missing.Name, filepath.ToSlash(source), guidance)
 			}
 			return nil, fmt.Errorf("render Talos document %s: %w", source, err)
 		}
