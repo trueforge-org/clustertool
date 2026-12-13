@@ -86,6 +86,9 @@ func TestConfirmTalosInstallationSkipsSafeNodes(t *testing.T) {
 				if resource == "platformmetadata" {
 					return `{"spec":{"platform":"` + tc.platform + `"}}`, "", nil
 				}
+				if tc.platform == "container" {
+					t.Fatalf("unexpected %s query for a container", resource)
+				}
 				if resource == "systemdisk" {
 					return `{"spec":{"diskID":"sda","devPath":"/dev/sda"}}`, "", nil
 				}
@@ -100,9 +103,8 @@ func TestConfirmTalosInstallationSkipsSafeNodes(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if tc.platform == "container" && (!strings.Contains(logs.String(), "Talos container platform detected") ||
-				strings.Contains(logs.String(), `"level":"warn"`)) {
-				t.Fatalf("expected container detection without installation warnings: %s", logs)
+			if tc.platform == "container" && !strings.Contains(logs.String(), "Talos container platform detected") {
+				t.Fatalf("missing container detection log: %s", logs)
 			}
 			if gets != tc.wantGets {
 				t.Fatalf("got %d resource queries, want %d", gets, tc.wantGets)
