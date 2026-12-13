@@ -73,7 +73,7 @@ func CheckEnvVariables() error {
 	if err := LoadTalEnv(false); err != nil {
 		return err
 	}
-	for _, key := range []string{"VIP", "GATEWAY", "PODNET", "SVCNET"} {
+	for _, key := range []string{"GATEWAY", "PODNET", "SVCNET"} {
 		if helper.TalEnv[key] == "" {
 			return fmt.Errorf("%s cannot be empty", key)
 		}
@@ -165,6 +165,13 @@ func CheckEnvVariables() error {
 		}
 		if hasMetalLBRange && (prefix.Contains(net.ParseIP(start.String())) || prefix.Contains(net.ParseIP(end.String())) || inRange(netip.MustParseAddr(prefix.IP.String()).Unmap())) {
 			return fmt.Errorf("METALLB_RANGE overlaps %s", key)
+		}
+	}
+	if _, hasVIP := helper.TalEnv["VIP"]; !hasVIP {
+		node := inv.Bootstrap()
+		log.Warn().Msgf("VIP is not configured; using control-plane %s at https://%s as the Kubernetes API endpoint", node.Name, net.JoinHostPort(node.Address, "6443"))
+		if len(inv.Endpoints()) > 1 {
+			log.Warn().Msgf("Multiple control-plane nodes are configured without a VIP; the Kubernetes API endpoint depends on %s and does not automatically fail over if that node is unavailable", node.Name)
 		}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"errors"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -19,7 +20,9 @@ func TestYAMLSubstitution(t *testing.T) {
 	if len(doc) != 1 || doc["password"] != secret {
 		t.Fatal("credential changed YAML structure")
 	}
-	if _, err := RenderYAML([]byte("value: ${MISSING}\n"), nil); err == nil {
-		t.Fatal("unresolved variable accepted")
+	_, err = RenderYAML([]byte("value: ${MISSING}\n"), nil)
+	var missing *UnresolvedVariableError
+	if !errors.As(err, &missing) || missing.Name != "MISSING" {
+		t.Fatalf("expected the missing variable name, got %v", err)
 	}
 }

@@ -122,6 +122,7 @@ func TestNativeGenerationIntegration(t *testing.T) {
 		}
 	}
 	require(at(docs["KubeClusterConfig/"], "clusterName"), "homelab")
+	require(at(docs["KubeClusterConfig/"], "endpoint"), "https://192.168.20.200:6443")
 	var clientConfig struct {
 		Context  string         `yaml:"context"`
 		Contexts map[string]any `yaml:"contexts"`

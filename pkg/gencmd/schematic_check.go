@@ -24,6 +24,18 @@ func ConfirmTalosInstallation(nodes []clusterconfig.Node, confirm func(string, b
 			continue
 		}
 
+		// Talos skips disk installation in container mode. Keep the checks if detection fails.
+		var metadata struct {
+			Spec struct {
+				Platform string `json:"platform"`
+			} `json:"spec"`
+		}
+		out, _, err := runCommand(nodeCommand("get", node, "platformmetadata", "-e", node.Address, "--insecure", "-o", "json").Args, true)
+		if err == nil && json.Unmarshal([]byte(out), &metadata) == nil && metadata.Spec.Platform == "container" {
+			log.Info().Str("node", node.Name).Msg("Talos container platform detected, skipping installation disk and schematic checks")
+			continue
+		}
+
 		image, err := talosconfig.GeneratedNodeValue(talosconfig.NodeConfigPath(node), "UnattendedInstallConfig", "installer", "image")
 		if err != nil {
 			return err

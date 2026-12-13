@@ -51,7 +51,7 @@ func schematicGetTarget(t *testing.T, args []string) (string, string) {
 			output = args[i+1]
 		case "--insecure":
 			insecure = true
-		case "volumestatus", "systemdisk", "imagefactoryschematic":
+		case "platformmetadata", "volumestatus", "systemdisk", "imagefactoryschematic":
 			resource = arg
 			if arg == "systemdisk" && (i+1 >= len(args) || args[i+1] != "system-disk") {
 				t.Fatalf("expected the SystemDisk singleton: %v", args)
@@ -69,19 +69,26 @@ func TestConfirmTalosInstallationSkipsSafeNodes(t *testing.T) {
 	other := strings.Repeat("b", 64)
 	nodes := []clusterconfig.Node{{Name: "control-1", Role: "control-plane", Address: "192.0.2.11"}}
 	for _, tc := range []struct {
-		name, stage, phase, current string
-		wantGets                    int
+		name, stage, platform, phase, current string
+		wantGets                              int
 	}{
-		{"fresh-ISO-with-other-schematic", "maintenance", "missing", other, 1},
-		{"running-node", "running", "ready", other, 0},
+		{"fresh-ISO-with-other-schematic", "maintenance", "metal", "missing", other, 2},
+		{"container", "maintenance", "container", "waiting", other, 1},
+		{"running-node", "running", "metal", "ready", other, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			schematicCheckFixture(t, nodes, "factory.talos.dev/metal-installer/"+wanted+":v1.14.2")
+			logs := schematicCheckFixture(t, nodes, "factory.talos.dev/metal-installer/"+wanted+":v1.14.2")
 			checkStatus = func(string) (string, error) { return tc.stage, nil }
 			gets := 0
 			runCommand = func(args []string, _ bool) (string, string, error) {
 				gets++
 				_, resource := schematicGetTarget(t, args)
+				if resource == "platformmetadata" {
+					return `{"spec":{"platform":"` + tc.platform + `"}}`, "", nil
+				}
+				if tc.platform == "container" {
+					t.Fatalf("unexpected %s query for a container", resource)
+				}
 				if resource == "systemdisk" {
 					return `{"spec":{"diskID":"sda","devPath":"/dev/sda"}}`, "", nil
 				}
@@ -96,6 +103,9 @@ func TestConfirmTalosInstallationSkipsSafeNodes(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			if tc.platform == "container" && !strings.Contains(logs.String(), "Talos container platform detected") {
+				t.Fatalf("missing container detection log: %s", logs)
+			}
 			if gets != tc.wantGets {
 				t.Fatalf("got %d resource queries, want %d", gets, tc.wantGets)
 			}
@@ -109,6 +119,7 @@ func TestConfirmTalosInstallationInspectsAllNodesBeforeOnePrompt(t *testing.T) {
 		{Name: "control-1", Role: "control-plane", Address: "192.0.2.11"},
 		{Name: "worker-1", Role: "worker", Address: "192.0.2.21"},
 		{Name: "worker-2", Role: "worker", Address: "192.0.2.22"},
+		{Name: "worker-3", Role: "worker", Address: "192.0.2.23"},
 	}
 	for _, proceed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "decline", true: "continue"}[proceed], func(t *testing.T) {
@@ -127,6 +138,12 @@ func TestConfirmTalosInstallationInspectsAllNodesBeforeOnePrompt(t *testing.T) {
 				if node == nodes[1].Address {
 					t.Fatal("queried a running node through maintenance API")
 				}
+				if resource == "platformmetadata" {
+					if node == nodes[3].Address {
+						return `{"spec":{"platform":"container"}}`, "", nil
+					}
+					return `{"spec":{"platform":"metal"}}`, "", nil
+				}
 				if resource == "systemdisk" {
 					return `{"spec":{"diskID":"sda","devPath":"/dev/sda"}}`, "", nil
 				}
@@ -137,7 +154,7 @@ func TestConfirmTalosInstallationInspectsAllNodesBeforeOnePrompt(t *testing.T) {
 			}
 			err := ConfirmTalosInstallation(nodes, func(_ string, defaultAnswer bool) bool {
 				prompts++
-				if inspected != len(nodes) || gets != 6 {
+				if inspected != len(nodes) || gets != 9 {
 					t.Fatalf("prompted before inspecting all nodes: statuses=%d, gets=%d", inspected, gets)
 				}
 				if defaultAnswer {
@@ -159,8 +176,12 @@ func TestConfirmTalosInstallationWarnsWhenInspectionIsInconclusive(t *testing.T)
 	wanted := strings.Repeat("a", 64)
 	nodes := []clusterconfig.Node{{Name: "worker-1", Role: "worker", Address: "192.0.2.21"}}
 	for _, tc := range []struct {
-		name, meta, schematic, failedResource, image string
+		name, platform, meta, schematic, failedResource, image string
 	}{
+		{name: "platform-query-failed", failedResource: "platformmetadata", platform: `{"spec":{"platform":"container"}}`},
+		{name: "invalid-platform-JSON", platform: `{"spec":{"platform":"container"}`},
+		{name: "missing-platform", platform: `{"spec":{}}`},
+		{name: "other-platform", platform: `{"spec":{"platform":"aws"}}`},
 		{name: "unknown-META-phase", meta: `{"spec":{"phase":"waiting"}}`},
 		{name: "invalid-META-JSON", meta: "not JSON"},
 		{name: "META-query-failed", failedResource: "volumestatus"},
@@ -177,6 +198,15 @@ func TestConfirmTalosInstallationWarnsWhenInspectionIsInconclusive(t *testing.T)
 			warnings := schematicCheckFixture(t, nodes, image)
 			runCommand = func(args []string, _ bool) (string, string, error) {
 				_, resource := schematicGetTarget(t, args)
+				if resource == "platformmetadata" {
+					if resource == tc.failedResource {
+						return tc.platform, "API unavailable", errors.New("exit status 1")
+					}
+					if tc.platform != "" {
+						return tc.platform, "", nil
+					}
+					return `{"spec":{"platform":"metal"}}`, "", nil
+				}
 				if resource == tc.failedResource {
 					return "", "API unavailable", errors.New("exit status 1")
 				}
@@ -235,6 +265,8 @@ func TestConfirmTalosInstallationWarnsWithMatchingSchematic(t *testing.T) {
 				gets++
 				_, resource := schematicGetTarget(t, args)
 				switch resource {
+				case "platformmetadata":
+					return `{"spec":{"platform":"metal"}}`, "", nil
 				case "volumestatus":
 					return `{"spec":{"phase":"ready"}}`, "", nil
 				case "systemdisk":
@@ -248,7 +280,7 @@ func TestConfirmTalosInstallationWarnsWithMatchingSchematic(t *testing.T) {
 			}
 			err := ConfirmTalosInstallation(nodes, func(_ string, defaultAnswer bool) bool {
 				prompts++
-				if defaultAnswer || gets != 3 {
+				if defaultAnswer || gets != 4 {
 					t.Fatalf("confirmation must default to no after inspection: gets=%d, default=%v", gets, defaultAnswer)
 				}
 				return tc.proceed

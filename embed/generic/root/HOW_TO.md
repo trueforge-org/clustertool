@@ -164,6 +164,20 @@ patch overrides an image. Installer patches use `${TALOS_VERSION}` from
 a different major/minor version produces a warning and asks whether to continue.
 Changing version values alone does not perform an upgrade.
 
+### Without a VIP
+
+Remove or comment out `VIP` in `kubernetes/config/cluster-secrets.sops.yaml`
+(an empty value is invalid), then update `talos/patches/`:
+
+- Remove the default `control-plane/40-vip.yaml`.
+- Remove only `- ${VIP}` from `all/10-cluster.yaml` and
+  `control-plane/10-kubernetes.yaml`; keep the remaining contents.
+- Update custom `${VIP}` references and run `clustertool genconfig`.
+
+The API endpoint uses the alphabetically first control-plane by `name`.
+With multiple control-planes, a warning explains that this endpoint has no
+automatic failover.
+
 ## Generate and apply
 
 ```sh
