@@ -10,7 +10,7 @@ require (
 	github.com/leaanthony/debme v1.2.1
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2
-	github.com/trueforge-org/forgetool/v4 v4.3.0
+	github.com/trueforge-org/forgetool/v4 v4.4.0
 	golang.org/x/crypto v0.62.0
 	gopkg.in/yaml.v3 v3.0.1
 	helm.sh/helm/v4 v4.3.3
