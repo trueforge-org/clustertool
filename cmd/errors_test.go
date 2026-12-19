@@ -44,6 +44,58 @@ func commandProcess(t *testing.T, dir string, args ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+func TestEncryptionCommandReports(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".sops.yaml"), []byte("creation_rules: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := commandProcess(t, dir, "checkcrypt")
+	success := []byte("All files are encrypted.")
+	if err != nil || bytes.Count(out, success) != 1 {
+		t.Fatalf("checkcrypt: %v\n%s", err, out)
+	}
+	for line := range bytes.Lines(out) {
+		if bytes.Contains(line, success) && !bytes.Contains(line, []byte(`"level":"info"`)) {
+			t.Fatalf("expected checkcrypt success at INFO level: %s", line)
+		}
+	}
+	out, err = commandProcess(t, dir, "decrypt")
+	if err != nil || !bytes.Contains(out, []byte("Nothing to decrypt")) || bytes.Contains(out, []byte("All files decrypted successfully")) {
+		t.Fatalf("decrypt: %v\n%s", err, out)
+	}
+
+	// Upgrade loads settings again during generation. Stop at the missing inventory.
+	settingsDir := filepath.Join(dir, "kubernetes", "config")
+	if err := os.MkdirAll(settingsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "cluster-secrets.sops.yaml"), []byte("stringData: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = commandProcess(t, dir, "talos", "upgrade")
+	if err == nil || !bytes.Contains(out, []byte("clustertool.yaml")) ||
+		bytes.Count(out, []byte("Nothing to decrypt")) != 1 || bytes.Count(out, []byte("Cluster settings loaded successfully")) != 1 {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+}
+
+func TestTalosCommandsCheckSOPSBeforeGeneration(t *testing.T) {
+	dir := t.TempDir()
+	// A pending second init would stop genconfig before it checks SOPS.
+	if err := os.WriteFile(filepath.Join(dir, "RUNAGAIN"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".sops.yaml"), []byte("creation_rules: [\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"apply", "upgrade"} {
+		out, err := commandProcess(t, dir, "talos", command)
+		if err == nil || !bytes.Contains(out, []byte("parse .sops.yaml")) {
+			t.Errorf("talos %s should check SOPS before genconfig: %v\n%s", command, err, out)
+		}
+	}
+}
+
 func TestCommandsStopOnDecryptError(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

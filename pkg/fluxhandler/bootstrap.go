@@ -57,13 +57,13 @@ func bootstrapFluxCD(ctx context.Context) error {
 		helper.ClusterSettingsFile,
 	}
 	for _, filePath := range manifestPaths {
-		log.Info().Msgf("Bootstrap: Loading Manifest: %s", filePath)
+		log.Info().Msgf("Applying manifest %s", filePath)
 		if err := kubectlcmds.KubectlApply(ctx, filePath); err != nil {
 			return fmt.Errorf("apply Flux manifest %s: %w", filePath, err)
 		}
 	}
 
-	log.Info().Msg("Bootstrap: Installing Flux charts")
+	log.Info().Msg("Installing Flux charts")
 	fluxCharts := []helmhandler.HelmChart{
 		{ChartPath: filepath.Join(fluxPath, "flux-operator", "app"), Wait: true},
 		{ChartPath: filepath.Join(fluxPath, "flux-instance", "app"), Wait: false},

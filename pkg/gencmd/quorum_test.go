@@ -1,6 +1,7 @@
 package gencmd
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/helper"
 )
 
@@ -82,6 +85,10 @@ func controlPlaneCommands(operation string) []Command {
 }
 
 func TestEtcdRestartBetweenHealthChecks(t *testing.T) {
+	var output bytes.Buffer
+	original := log.Logger
+	log.Logger = zerolog.New(&output)
+	t.Cleanup(func() { log.Logger = original })
 	synctest.Test(t, func(t *testing.T) {
 		mockExecution(t)
 		start := time.Now()
@@ -96,6 +103,10 @@ func TestEtcdRestartBetweenHealthChecks(t *testing.T) {
 		}
 		if elapsed := time.Since(start); elapsed != 50*time.Second {
 			t.Fatalf("expected 30 seconds after detecting the new service, got %s total", elapsed)
+		}
+		before, after, detected := strings.Cut(output.String(), "Etcd service restarted")
+		if !detected || strings.Contains(before, "are stable") || !strings.Contains(after, "healthy (0s/30s)") || !strings.Contains(after, "are stable (30s/30s)") {
+			t.Fatalf("progress did not restart with the service:\n%s", output.String())
 		}
 	})
 }

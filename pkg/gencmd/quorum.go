@@ -127,8 +127,10 @@ func checkMemberHealth(address string) (string, error) {
 // A configuration change can restart etcd after the machine first reports ready.
 func waitForStableControlPlane(address string) error {
 	const window = 30 * time.Second
-	deadline := time.Now().Add(15 * time.Minute)
-	log.Info().Str("node", address).Msgf("Waiting for the control plane and etcd to stay healthy for %s", window)
+	start := time.Now()
+	deadline := start.Add(15 * time.Minute)
+	logger := log.With().Str("node", address).Logger()
+	logger.Info().Msgf("Waiting for the control plane and etcd to stay healthy for %s", window)
 	var stableSince time.Time
 	var serviceCreated string
 	var lastErr error
@@ -142,14 +144,20 @@ func waitForStableControlPlane(address string) error {
 		if err != nil {
 			lastErr = err
 			stableSince = time.Time{}
-			log.Debug().Err(err).Str("node", address).Msg("Waiting for control-plane recovery")
+			logger.Info().Err(err).Msgf("Waiting for control-plane recovery (%s elapsed)", now.Sub(start).Truncate(time.Second))
 		} else if stableSince.IsZero() || created != serviceCreated {
 			// Talos recreates the service resource on restart, even between polls.
+			if serviceCreated != "" && created != serviceCreated {
+				logger.Info().Msg("Etcd service restarted, restarting stabilization period")
+			}
 			serviceCreated = created
 			stableSince = now
 		} else if now.Sub(stableSince) >= window {
-			log.Info().Str("node", address).Msg("Control plane and etcd are stable")
+			logger.Info().Msgf("Control plane and etcd are stable (%s/%s)", now.Sub(stableSince).Truncate(time.Second), window)
 			return nil
+		}
+		if err == nil {
+			logger.Info().Msgf("Control plane and etcd healthy (%s/%s)", now.Sub(stableSince).Truncate(time.Second), window)
 		}
 		time.Sleep(min(5*time.Second, deadline.Sub(now)))
 	}

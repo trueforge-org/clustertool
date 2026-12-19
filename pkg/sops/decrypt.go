@@ -3,6 +3,7 @@ package sops
 import (
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/getsops/sops/v3/cmd/sops/common"
 	"github.com/getsops/sops/v3/cmd/sops/formats"
@@ -10,6 +11,10 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/initfiles"
 )
+
+// A CLI invocation can check SOPS at several stages. Only summarize the first
+// successful check, while still checking and decrypting files at every stage.
+var decryptSummary sync.Once
 
 func DecryptFiles() error {
 	log.Trace().Msg("Starting DecryptFiles function")
@@ -48,16 +53,16 @@ func DecryptFiles() error {
 		}
 	}
 
-	// Check if any encrypted files were found
-	if !encryptedFound {
-		log.Info().Msg("Nothing to decrypt")
-	}
-
 	if err := initfiles.LoadTalEnv(true); err != nil {
 		return err
-
 	}
-	log.Info().Msg("All files decrypted successfully")
+	decryptSummary.Do(func() {
+		if encryptedFound {
+			log.Info().Msg("All files decrypted successfully")
+		} else {
+			log.Info().Msg("Nothing to decrypt")
+		}
+	})
 	return nil
 }
 

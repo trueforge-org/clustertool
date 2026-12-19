@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
 	"github.com/trueforge-org/clustertool/pkg/gencmd"
@@ -131,10 +132,13 @@ func RunApply(kubeconfig bool, node string, extraArgs []string) error {
 	}
 
 	if kubeconfig {
+		log.Info().Msg("Retrieving kubeconfig")
 		kubeconfigcmds := gencmd.GenPlain("kubeconfig", "", []string{"-f"})
-		return gencmd.ExecCmd(kubeconfigcmds[0])
+		if err := gencmd.ExecCmd(kubeconfigcmds[0]); err != nil {
+			return err
+		}
 	}
-
+	log.Info().Msg("Talos apply completed successfully")
 	return nil
 }
 
@@ -147,5 +151,6 @@ func resumeBootstrap(address string, args []string, confirm func(string, bool) b
 	if !confirm("Resume cluster setup? [y/n]: ", false) {
 		return fmt.Errorf("bootstrap resume cancelled")
 	}
+	log.Info().Str("node", address).Msg("Resuming cluster bootstrap")
 	return run(args)
 }
