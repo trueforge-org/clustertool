@@ -3,6 +3,14 @@ name: clustertool-test-build
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    paths-ignore:
+      - 'embed/generic/kubernetes/**'
+  push:
+    branches:
+      - main
+    paths:
+      - 'go.mod'
+      - '.github/workflows/clustertool.test-build.yaml'
   workflow_dispatch:
 
 permissions:
@@ -46,7 +54,7 @@ jobs:
       - name: Test with the embedded Talos version
         env:
           TALOSCTL_INTEGRATION: '1'
-        run: go test ./...
+        run: go test -trimpath -count=1 ./...
 
       - name: Build and package
         id: package
@@ -120,7 +128,7 @@ jobs:
       - name: Test with the embedded Talos version
         env:
           TALOSCTL_INTEGRATION: '1'
-        run: go test ./...
+        run: go test -trimpath -count=1 ./...
 
       - name: Build and package
         id: package
