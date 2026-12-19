@@ -159,7 +159,8 @@ func TestNativeGenerationIntegration(t *testing.T) {
 		map[string]any{"priority": 2000000000, "shutdownGracePeriodSeconds": 30},
 		map[string]any{"priority": 2000001000, "shutdownGracePeriodSeconds": 30},
 	})
-	require(at(docs["KubeletConfig/"], "extraArgs", "rotate-server-certificates"), "true")
+	require(at(docs["KubeletConfig/"], "config", "serverTLSBootstrap"), true)
+	require(at(docs["KubeletConfig/"], "extraArgs", "rotate-server-certificates"), nil)
 	require(at(docs["TimeSyncConfig/"], "ntp", "servers"), []any{"time.cloudflare.com"})
 	require(at(docs["ResolverConfig/"], "nameservers"), []any{map[string]any{"address": "1.1.1.1"}, map[string]any{"address": "8.8.8.8"}})
 	if at(docs["KubeNodeConfig/"], "taints", "node-role.kubernetes.io/control-plane") != nil {
