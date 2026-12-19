@@ -2,6 +2,7 @@ package talosconfig
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"os"
@@ -91,7 +92,7 @@ func TestExistingSecretsAndIdentityGuard(t *testing.T) {
 
 func TestNativeGenerationIntegration(t *testing.T) {
 	if os.Getenv("TALOSCTL_INTEGRATION") != "1" {
-		t.Skip("set TALOSCTL_INTEGRATION=1 with talosctl 1.14 on PATH")
+		t.Skip("set TALOSCTL_INTEGRATION=1 with the bundled talosctl on PATH")
 	}
 	fixture(t)
 	configPath := filepath.Join(helper.TalosPath, "clustertool.yaml")
@@ -168,7 +169,20 @@ func TestNativeGenerationIntegration(t *testing.T) {
 	for _, name := range []string{"longhorn", "openebs"} {
 		require(at(docs["UserVolumeConfig/"+name], "volumeType"), "directory")
 	}
-	require(at(legacy, "cluster", "etcd", "extraArgs", "listen-metrics-urls"), "http://0.0.0.0:2381")
+	if at(legacy, "cluster", "etcd") != nil {
+		t.Fatal("legacy cluster.etcd remains")
+	}
+	require(at(docs["EtcdMemberConfig/"], "extraArgs", "listen-metrics-urls"), "http://0.0.0.0:2381")
+	var bundle map[string]any
+	if err := yaml.Unmarshal(secrets, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	for field, secret := range map[string]string{"cert": "crt", "key": "key"} {
+		pem, _ := at(docs["EtcdCAConfig/"], "issuingCA", field).(string)
+		if pem == "" || base64.StdEncoding.EncodeToString([]byte(pem)) != at(bundle, "certs", "etcd", secret) {
+			t.Fatalf("EtcdCAConfig does not use the original CA %s", field)
+		}
+	}
 	require(at(docs["HostnameConfig/"], "hostname"), "k8s-control-1")
 	for _, key := range []string{"enabled", "forwardKubeDNSToHost", "resolveMemberNames"} {
 		require(at(docs["ResolverConfig/"], "hostDNS", key), true)

@@ -1,9 +1,9 @@
-# ClusterTool v5.0: 
+# ClusterTool v5.2.0
 
 **Native Talos configuration**
-This major version uses native Talos 1.14 configuration documents instead of
-Talhelper. Use the new layout below; configuration from older ClusterTool versions
-is not converted automatically. Run the commands from your cluster repository root.
+The templates use native Talos 1.15 configuration documents. ClusterTool does
+not automatically convert older configurations, including those from Talhelper.
+Run the commands from your cluster repository root.
 
 **Flux Operator**
 Flux Operator replaces the previous Flux manifest installation. A FluxInstance
@@ -11,7 +11,7 @@ defines the Flux controllers and the Git repository they synchronize.
 
 ## Before you start
 
-**We strongly recommend a completely fresh cluster bootstrap for this major version.**
+**We strongly recommend a fresh cluster bootstrap when moving to ClusterTool 5.**
 
 Before starting, verify that your VolSync backups and CloudNativePG (CNPG)
 backups are available and accessible, and that you have the credentials required
@@ -109,9 +109,9 @@ apiVersion: clustertool/v1
 kind: ClusterConfig
 clusterName: main
 # renovate: datasource=github-releases depName=siderolabs/talos
-talosVersion: v1.14.0
+talosVersion: v1.15.0-rc.0
 # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-kubernetesVersion: v1.37.0
+kubernetesVersion: v1.37.4
 nodes:
   - name: control-1
     role: control-plane

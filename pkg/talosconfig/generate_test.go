@@ -28,7 +28,7 @@ func multiFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("clustertool.yaml", "apiVersion: clustertool/v1\nkind: ClusterConfig\nclusterName: main\ntalosVersion: v1.14.0\nkubernetesVersion: v1.37.0\nnodes:\n  - {name: worker-1, role: worker, address: 192.0.2.21}\n  - {name: control-2, role: control-plane, address: 192.0.2.12}\n  - {name: control-1, role: control-plane, address: 192.0.2.11}\n")
+	write("clustertool.yaml", "apiVersion: clustertool/v1\nkind: ClusterConfig\nclusterName: main\ntalosVersion: v1.15.0\nkubernetesVersion: v1.37.0\nnodes:\n  - {name: worker-1, role: worker, address: 192.0.2.21}\n  - {name: control-2, role: control-plane, address: 192.0.2.12}\n  - {name: control-1, role: control-plane, address: 192.0.2.11}\n")
 	for index, name := range []string{"control-1", "control-2", "worker-1"} {
 		// Synthetic schematic hashes are used only for offline generation, never for image pulls.
 		id := strings.Repeat(fmt.Sprint(index+1), 64)
@@ -91,7 +91,7 @@ func TestMultiNodeGenerationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	source = bytes.ReplaceAll(source, []byte("v1.37.0"), []byte("v1.36.3"))
-	source = bytes.ReplaceAll(source, []byte("v1.14.0"), []byte("v1.14.1"))
+	source = bytes.ReplaceAll(source, []byte("v1.15.0"), []byte("v1.15.1"))
 	if err := os.WriteFile(configPath, source, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +123,9 @@ func TestMultiNodeGenerationIntegration(t *testing.T) {
 		}
 		kinds := []string{"KubeletConfig"}
 		if index < 2 {
+			if docs["EtcdMemberConfig/"] == nil || docs["EtcdCAConfig/"] == nil {
+				t.Fatalf("%s is missing native etcd configuration", name)
+			}
 			kinds = append(kinds, "KubeAPIServerConfig", "KubeControllerManagerConfig", "KubeSchedulerConfig")
 		}
 		for _, kind := range kinds {
@@ -136,14 +139,14 @@ func TestMultiNodeGenerationIntegration(t *testing.T) {
 			t.Fatal("disk selector changed", selector)
 		}
 		if index == 2 {
-			for _, forbidden := range []string{"kind: Layer2VIPConfig", "kind: KubeAPIServerConfig", "kind: KubeTalosAPIAccessConfig", "kind: KubeProxyConfig"} {
+			for _, forbidden := range []string{"kind: Layer2VIPConfig", "kind: KubeAPIServerConfig", "kind: KubeTalosAPIAccessConfig", "kind: KubeProxyConfig", "kind: EtcdMemberConfig", "kind: EtcdCAConfig"} {
 				if strings.Contains(string(data), forbidden) {
 					t.Fatalf("worker inherited %s", forbidden)
 				}
 			}
 		}
 		image, err := GeneratedNodeValue(path, "UnattendedInstallConfig", "installer", "image")
-		if err != nil || !strings.Contains(image, strings.Repeat(fmt.Sprint(index+1), 64)+":v1.14.1") {
+		if err != nil || !strings.Contains(image, strings.Repeat(fmt.Sprint(index+1), 64)+":v1.15.1") {
 			t.Fatal(name, image, err)
 		}
 		role, err := GeneratedNodeValue(path, "", "machine", "type")
