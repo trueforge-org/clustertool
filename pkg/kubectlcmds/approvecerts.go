@@ -41,12 +41,12 @@ func GetClientset() (*kubernetes.Clientset, error) {
 
 // ApprovePendingCertificates approves pending CSRs
 func ApprovePendingCertificates(clientset *kubernetes.Clientset, stopCh <-chan struct{}) {
-    log.Info().Msg("Waiting to approve certificates...")
+    log.Info().Msg("Waiting to approve certificates")
 
     for {
         select {
         case <-stopCh:
-            log.Info().Msg("Stopping certificate approval...")
+            log.Info().Msg("Stopping certificate approval")
             return
         default:
             // Get the list of pending CSRs

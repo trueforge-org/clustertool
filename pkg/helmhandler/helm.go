@@ -183,7 +183,7 @@ func HelmInstall(repoURL, chartName, version string, spec HelmChart, helmRelease
 	client.Timeout = 15 * time.Minute
 
 	// Install the chart with merged values
-	log.Debug().Msg("Installing chart...")
+	log.Debug().Msg("Installing chart")
 	result, err := installRelease(client, chart, vals)
 	if err != nil {
 		return err

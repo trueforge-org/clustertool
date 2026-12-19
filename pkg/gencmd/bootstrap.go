@@ -61,12 +61,12 @@ func RunBootstrap(args []string) error {
 		return err
 	}
 
-	log.Info().Msgf("Bootstrap: waiting for control plane %v to come online...", bootstrapNode)
+	log.Info().Msgf("Waiting for control plane %v to come online", bootstrapNode)
 	if _, err := nodestatus.WaitForHealth(bootstrapNode, []string{"running"}); err != nil {
 		return err
 	}
 
-	log.Info().Msgf("Bootstrap: retrieving kubeconfig through control plane %v", bootstrapNode)
+	log.Info().Msgf("Retrieving kubeconfig through control plane %v", bootstrapNode)
 	// Ensure kubeconfig is loaded
 
 	if err := ExecCmd(bootstrapCommand(inv, "kubeconfig", "-f")); err != nil {
@@ -84,7 +84,7 @@ func RunBootstrap(args []string) error {
 		return fmt.Errorf("bootstrap failed: %w", err)
 	}
 
-	log.Info().Msg("Bootstrap: Starting Cluster configuration...")
+	log.Info().Msg("Bootstrap: Starting cluster configuration")
 	// Keep approving node certificates while the base cluster starts.
 	stopCh := make(chan struct{})
 	var stopOnce sync.Once
@@ -123,7 +123,7 @@ func RunBootstrap(args []string) error {
 		if err != nil {
 			return fmt.Errorf("bootstrap.crd entry %d, %s: %w", i+1, name, err)
 		}
-		log.Info().Msgf("Bootstrap: Applying CRDs from %s", name)
+		log.Info().Msgf("Applying CRDs from %s", name)
 		if err := helmhandler.ApplyChartCRDs(ctx, chart, HelmRepos, inv.KubernetesVersion); err != nil {
 			return fmt.Errorf("bootstrap.crd entry %d, %s: %w", i+1, name, err)
 		}
@@ -145,7 +145,7 @@ func RunBootstrap(args []string) error {
 			if node.Address == bootstrapNode {
 				continue
 			}
-			log.Info().Msgf("Bootstrap: waiting for joining node %s (%s)", node.Name, node.Address)
+			log.Info().Msgf("Waiting for joining node %s (%s)", node.Name, node.Address)
 			if _, err := nodestatus.WaitForHealth(node.Address, nil); err != nil {
 				return fmt.Errorf("wait for joining node %s: %w", node.Name, err)
 			}
@@ -176,7 +176,7 @@ func RunBootstrap(args []string) error {
 	log.Info().Msgf("Applying %d namespace manifests", len(namespaceFilePaths))
 	stopProgress := helper.StartProgress("Applying namespace manifests")
 	for _, filePath := range namespaceFilePaths {
-		log.Debug().Msgf("Bootstrap: Loading namespace: %v", filePath)
+		log.Debug().Msgf("Loading namespace manifest %v", filePath)
 		if err := kubectlcmds.KubectlApply(ctx, filePath); err != nil {
 			stopProgress()
 			log.Error().Err(err).Str("path", filePath).Msg("Failed to apply namespace manifest")
@@ -186,9 +186,9 @@ func RunBootstrap(args []string) error {
 
 	stopProgress()
 	log.Info().Msgf("Applied %d namespace manifests", len(namespaceFilePaths))
-	log.Debug().Msg("Bootstrap: Base Cluster Configuration Completed, continuing setup...")
+	log.Debug().Msg("Base cluster configuration completed, continuing setup")
 	// Confirm base cluster health before running application steps.
-	log.Info().Msg("Bootstrap: Confirming cluster health...")
+	log.Info().Msg("Bootstrap: Confirming cluster health")
 	healthcmd := GenPlain("health", bootstrapNode, []string{})
 	if err := ExecCmd(healthcmd[0]); err != nil {
 		return err
@@ -204,7 +204,7 @@ func RunBootstrap(args []string) error {
 		log.Error().Err(err).Msg("Failed to remove bootstrap checkpoint")
 		return err
 	}
-	log.Info().Msg("Bootstrap: Completed Successfully!")
+	log.Info().Msg("Bootstrap: Completed successfully!")
 	for _, step := range inv.BootstrapConfig.Steps {
 		if step.Chart == "flux-instance" {
 			log.Info().Msg("Flux configuration installed. Reconciliation continues in the background.")
