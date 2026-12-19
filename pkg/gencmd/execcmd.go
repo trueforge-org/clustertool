@@ -6,6 +6,7 @@ import (
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
 	"github.com/trueforge-org/clustertool/pkg/helper"
 	"github.com/trueforge-org/clustertool/pkg/nodestatus"
+	"slices"
 	"strings"
 	"time"
 )
@@ -13,6 +14,7 @@ import (
 var runCommand = helper.RunCommandWithTimeout
 var checkStatus = nodestatus.CheckStatus
 var waitReady = func(node string) error { _, err := nodestatus.WaitForHealth(node, nil); return err }
+var checkMachineHealth = nodestatus.CheckHealth
 var guardControlPlane = controlPlaneGuard
 var recoveryDelay = func() { time.Sleep(5 * time.Second) }
 var readBootID = func(node string) (string, error) {
@@ -94,12 +96,14 @@ func ExecCmds(commands []Command, healthcheck bool) error {
 			return cmd.Err
 		}
 	}
+	var confirmedPair []string
 	for index, cmd := range commands {
 		if len(cmd.Args) < 2 {
 			return fmt.Errorf("empty Talos command")
 		}
 		operation := cmd.Args[1]
 		var bootID string
+		var members []string
 		disruptive := operation == "apply-config" || operation == "upgrade" || operation == "reset"
 		if disruptive {
 			stage, err := checkStatus(cmd.Node)
@@ -124,17 +128,32 @@ func ExecCmds(commands []Command, healthcheck bool) error {
 					}
 				}
 				if operation != "reset" {
-					canReboot, err := guardControlPlane(cmd.Node)
+					members, err = guardControlPlane(cmd.Node)
 					if err != nil {
 						return fmt.Errorf("node %s control-plane preflight: %w", cmd.Node, err)
 					}
-					if !canReboot {
-						if operation != "apply-config" {
-							return fmt.Errorf("node %s: reboot would lose etcd quorum; add a third healthy control plane before rolling upgrades", cmd.Node)
-						}
+					if operation == "apply-config" && len(members) == 2 {
+						log.Warn().Msg("A configuration change can restart etcd and temporarily interrupt quorum even without a reboot.")
 						cmd.Args = append(append([]string{}, cmd.Args...), "--mode=no-reboot")
 					}
 				}
+			}
+		}
+		if operation == "upgrade" && len(members) > 0 {
+			if len(members) == 2 && confirmedPair == nil {
+				if !confirmQuorumLoss() {
+					return fmt.Errorf("upgrade cancelled: temporary loss of etcd quorum was not confirmed")
+				}
+				confirmedPair = members
+				// The cluster may have changed while waiting for the operator.
+				current, err := guardControlPlane(cmd.Node)
+				if err != nil {
+					return fmt.Errorf("node %s after confirmation: %w", cmd.Node, err)
+				}
+				members = current
+			}
+			if confirmedPair != nil && !slices.Equal(confirmedPair, members) {
+				return fmt.Errorf("node %s: etcd membership changed since confirmation", cmd.Node)
 			}
 		}
 		out, err := executeCommand(cmd)
@@ -155,11 +174,20 @@ func ExecCmds(commands []Command, healthcheck bool) error {
 					recoveryDelay()
 				}
 			}
-			if err := waitReady(cmd.Node); err != nil {
+			if len(members) > 0 {
+				err = waitForStableControlPlane(cmd.Node)
+			} else {
+				err = waitReady(cmd.Node)
+			}
+			if err != nil {
 				return fmt.Errorf("node %s recovery; %d pending: %w", cmd.Node, len(commands)-index-1, err)
 			}
-			if _, err := guardControlPlane(cmd.Node); err != nil {
+			recovered, err := guardControlPlane(cmd.Node)
+			if err != nil {
 				return fmt.Errorf("node %s membership after recovery: %w", cmd.Node, err)
+			}
+			if len(members) > 0 && !slices.Equal(members, recovered) {
+				return fmt.Errorf("node %s: etcd membership changed during recovery (before %v, after %v)", cmd.Node, members, recovered)
 			}
 		}
 	}

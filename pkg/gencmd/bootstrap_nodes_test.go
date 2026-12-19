@@ -30,9 +30,9 @@ func mockBootstrapNodes(t *testing.T, inv *clusterconfig.Inventory, stages map[s
 		t.Fatal("full readiness must not be required before bootstrap and CNI")
 		return nil
 	}
-	guardControlPlane = func(string) (bool, error) {
+	guardControlPlane = func(string) ([]string, error) {
 		t.Fatal("initial configuration must not use day-2 quorum checks")
-		return false, nil
+		return nil, nil
 	}
 	runCommand = func(args []string, _ bool) (string, string, error) {
 		if args[1] == "etcd" {

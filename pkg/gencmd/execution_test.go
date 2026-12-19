@@ -14,14 +14,15 @@ import (
 func mockExecution(t *testing.T) {
 	t.Helper()
 	oldRun, oldStatus, oldReady, oldGuard, oldDelay := runCommand, checkStatus, waitReady, guardControlPlane, recoveryDelay
-	oldBoot := readBootID
+	oldBoot, oldHealth := readBootID, checkMachineHealth
 	t.Cleanup(func() {
-		readBootID = oldBoot
+		readBootID, checkMachineHealth = oldBoot, oldHealth
 		runCommand, checkStatus, waitReady, guardControlPlane, recoveryDelay = oldRun, oldStatus, oldReady, oldGuard, oldDelay
 	})
 	checkStatus = func(string) (string, error) { return "running", nil }
 	waitReady = func(string) error { return nil }
-	guardControlPlane = func(string) (bool, error) { return true, nil }
+	guardControlPlane = func(string) ([]string, error) { return nil, nil }
+	checkMachineHealth = func(string, string, bool) error { return nil }
 	recoveryDelay = func() {}
 	readBootID = func(string) (string, error) { return "initial-boot", nil }
 }
@@ -91,23 +92,6 @@ func TestExecutionStopsBeforeNextNodeOnFailure(t *testing.T) {
 				t.Fatalf("continued after %s: %v %v", failure, executed, err)
 			}
 		})
-	}
-}
-
-func TestTwoMemberApplyCannotReboot(t *testing.T) {
-	mockExecution(t)
-	guardControlPlane = func(string) (bool, error) { return false, nil }
-	var executed []string
-	runCommand = func(args []string, _ bool) (string, string, error) { executed = args; return "", "", nil }
-	if err := ExecCmds([]Command{{Args: []string{"talosctl", "apply-config"}, Node: "cp"}}, true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(executed, " "), "--mode=no-reboot") {
-		t.Fatal(executed)
-	}
-	executed = nil
-	if err := ExecCmds([]Command{{Args: []string{"talosctl", "upgrade"}, Node: "cp"}}, true); err == nil || executed != nil {
-		t.Fatal("unsafe upgrade executed")
 	}
 }
 

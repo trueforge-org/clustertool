@@ -2,6 +2,7 @@ package talosconfig
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"os"
@@ -67,6 +68,17 @@ func TestExistingSecretsAndIdentityGuard(t *testing.T) {
 		}
 		os.Remove(path)
 	}
+	// Without an inventory, new secrets must never fall back to talosctl's defaults.
+	if err := os.Remove(filepath.Join(helper.TalosPath, "clustertool.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureSecrets(); err == nil || !strings.Contains(err.Error(), "clustertool.yaml") {
+		t.Fatalf("expected a missing inventory error, got %v", err)
+	}
+	if _, err := os.Stat(SecretsPath()); !os.IsNotExist(err) {
+		t.Fatal("created secrets without an inventory")
+	}
+
 	original := []byte("opaque encrypted secrets must remain unchanged")
 	os.WriteFile(SecretsPath(), original, 0600)
 	if err := EnsureSecrets(); err != nil {
@@ -80,7 +92,7 @@ func TestExistingSecretsAndIdentityGuard(t *testing.T) {
 
 func TestNativeGenerationIntegration(t *testing.T) {
 	if os.Getenv("TALOSCTL_INTEGRATION") != "1" {
-		t.Skip("set TALOSCTL_INTEGRATION=1 with talosctl 1.14 on PATH")
+		t.Skip("set TALOSCTL_INTEGRATION=1 with the bundled talosctl on PATH")
 	}
 	fixture(t)
 	configPath := filepath.Join(helper.TalosPath, "clustertool.yaml")
@@ -147,7 +159,8 @@ func TestNativeGenerationIntegration(t *testing.T) {
 		map[string]any{"priority": 2000000000, "shutdownGracePeriodSeconds": 30},
 		map[string]any{"priority": 2000001000, "shutdownGracePeriodSeconds": 30},
 	})
-	require(at(docs["KubeletConfig/"], "extraArgs", "rotate-server-certificates"), "true")
+	require(at(docs["KubeletConfig/"], "config", "serverTLSBootstrap"), true)
+	require(at(docs["KubeletConfig/"], "extraArgs", "rotate-server-certificates"), nil)
 	require(at(docs["TimeSyncConfig/"], "ntp", "servers"), []any{"time.cloudflare.com"})
 	require(at(docs["ResolverConfig/"], "nameservers"), []any{map[string]any{"address": "1.1.1.1"}, map[string]any{"address": "8.8.8.8"}})
 	if at(docs["KubeNodeConfig/"], "taints", "node-role.kubernetes.io/control-plane") != nil {
@@ -157,7 +170,20 @@ func TestNativeGenerationIntegration(t *testing.T) {
 	for _, name := range []string{"longhorn", "openebs"} {
 		require(at(docs["UserVolumeConfig/"+name], "volumeType"), "directory")
 	}
-	require(at(legacy, "cluster", "etcd", "extraArgs", "listen-metrics-urls"), "http://0.0.0.0:2381")
+	if at(legacy, "cluster", "etcd") != nil {
+		t.Fatal("legacy cluster.etcd remains")
+	}
+	require(at(docs["EtcdMemberConfig/"], "extraArgs", "listen-metrics-urls"), "http://0.0.0.0:2381")
+	var bundle map[string]any
+	if err := yaml.Unmarshal(secrets, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	for field, secret := range map[string]string{"cert": "crt", "key": "key"} {
+		pem, _ := at(docs["EtcdCAConfig/"], "issuingCA", field).(string)
+		if pem == "" || base64.StdEncoding.EncodeToString([]byte(pem)) != at(bundle, "certs", "etcd", secret) {
+			t.Fatalf("EtcdCAConfig does not use the original CA %s", field)
+		}
+	}
 	require(at(docs["HostnameConfig/"], "hostname"), "k8s-control-1")
 	for _, key := range []string{"enabled", "forwardKubeDNSToHost", "resolveMemberNames"} {
 		require(at(docs["ResolverConfig/"], "hostDNS", key), true)
