@@ -2,6 +2,7 @@ package nodestatus
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -38,6 +39,9 @@ func TestStatusWarningAndInsecureGuard(t *testing.T) {
 			if stage == "maintenance" && got != stage {
 				t.Fatal(got)
 			}
+			if strings.Contains(messages.String(), "Node is in maintenance mode") != (stage == "maintenance") {
+				t.Fatalf("unexpected maintenance report: %s", messages.String())
+			}
 			if calls != 2 || !strings.Contains(messages.String(), "server version 1.14.0") {
 				t.Fatalf("calls=%d logs=%s", calls, messages.String())
 			}
@@ -63,5 +67,85 @@ func TestReadyWarningAndCommandFailure(t *testing.T) {
 	}
 	if _, err := CheckReadyStatus("node", true); !errors.Is(err, failure) || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatal(err)
+	}
+}
+
+func TestNodeStatusLogLevels(t *testing.T) {
+	t.Cleanup(func() {
+		for _, node := range []string{"cp-a", "cp-b"} {
+			lastStageLog.Delete(node)
+			lastReadinessLog.Delete(node)
+		}
+	})
+	previous, logger := runCommand, log.Logger
+	t.Cleanup(func() { runCommand, log.Logger = previous, logger })
+	var messages bytes.Buffer
+	log.Logger = zerolog.New(&messages)
+
+	for _, tc := range []struct {
+		node, stage, ready                                      string
+		checkLevel, stageLevel, readinessCheckLevel, readyLevel string
+	}{
+		{"cp-a", "maintenance", "", "info", "info", "", ""},
+		{"cp-a", "maintenance", "", "debug", "debug", "", ""},
+		{"cp-a", "booting", "", "debug", "info", "", ""},
+		{"cp-a", "running", "false", "debug", "info", "info", "info"},
+		{"cp-a", "running", "false", "debug", "debug", "debug", "debug"},
+		{"cp-b", "running", "true", "info", "info", "info", "info"},
+		{"cp-a", "running", "true", "debug", "debug", "debug", "info"},
+		{"cp-a", "running", "true", "debug", "debug", "debug", "debug"},
+		{"cp-a", "running", "false", "debug", "debug", "debug", "info"},
+		{"cp-a", "running", "true", "debug", "debug", "debug", "info"},
+		{"cp-a", "booting", "", "debug", "info", "", ""},
+		{"cp-a", "running", "true", "debug", "info", "debug", "info"},
+	} {
+		messages.Reset()
+		var stages, readiness int
+		runCommand = func(args []string, silent bool) (string, string, error) {
+			switch args[len(args)-1] {
+			case "jsonpath={.spec.stage}":
+				stages++
+				return tc.stage, "", nil
+			case "jsonpath={.spec.status.ready}":
+				readiness++
+				return tc.ready, "", nil
+			default:
+				t.Fatalf("unexpected command: %v", args)
+				return "", "", nil
+			}
+		}
+		err := CheckHealth(tc.node, "ready", true)
+		wantReadiness := 0
+		if tc.stage == "running" {
+			wantReadiness = 1
+		}
+		if (err == nil) != (tc.ready == "true") || stages != 1 || readiness != wantReadiness {
+			t.Fatalf("%+v: stages=%d readiness=%d err=%v", tc, stages, readiness, err)
+		}
+		var check, stage, readinessCheck, ready string
+		for line := range bytes.Lines(messages.Bytes()) {
+			var event struct{ Level, Message, Node, Status string }
+			if err := json.Unmarshal(line, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Node != tc.node {
+				continue
+			}
+			switch event.Message {
+			case "Checking node status":
+				check = event.Level
+			case "Checking node readiness status":
+				readinessCheck = event.Level
+			case "Node is ready", "Node is not ready":
+				ready = event.Level
+			default:
+				if event.Status == tc.stage {
+					stage = event.Level
+				}
+			}
+		}
+		if check != tc.checkLevel || stage != tc.stageLevel || readinessCheck != tc.readinessCheckLevel || ready != tc.readyLevel {
+			t.Fatalf("%+v: got check=%s stage=%s readinessCheck=%s ready=%s", tc, check, stage, readinessCheck, ready)
+		}
 	}
 }

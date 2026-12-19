@@ -63,7 +63,8 @@ func RunBootstrapSteps(ctx context.Context, config []clusterconfig.BootstrapStep
 		chart.Wait, chart.WaitForJobs = wait, wait
 		return helmhandler.InstallCharts([]helmhandler.HelmChart{chart}, repos, false)
 	}, func(path string) error {
-		log.Info().Msgf("Bootstrap: Loading Manifest: %s", path)
+		log.Info().Msgf("Bootstrap: Applying manifest %s", path)
+		defer helper.StartProgress("Applying manifest " + path)()
 		return kubectlcmds.KubectlApply(ctx, filepath.Join(helper.ClusterPath, filepath.FromSlash(path)))
 	})
 }

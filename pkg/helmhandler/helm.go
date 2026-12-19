@@ -190,8 +190,7 @@ func HelmInstall(repoURL, chartName, version string, spec HelmChart, helmRelease
 	}
 	release := result.(*release.Release)
 
-	log.Printf("Installed Chart: %s in namespace: %s\n", release.Name, release.Namespace)
-	log.Printf("Installed Chart values: %v\n", release.Config)
+	log.Info().Str("namespace", release.Namespace).Bool("wait", spec.Wait).Msgf("Installed Helm release %s", release.Name)
 
 	return nil
 }

@@ -111,7 +111,7 @@ func validateCurrentRepoForHook() (bool, error) {
 		return false, nil
 	}
 
-	log.Info().Msg("Bootstrap: The current directory is a valid GIT repository, creating precommit hook...")
+	log.Info().Msg("Git repository detected, creating pre-commit hook...")
 	return true, nil
 }
 

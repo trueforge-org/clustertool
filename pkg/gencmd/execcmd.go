@@ -57,6 +57,14 @@ func executeCommand(cmd Command) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	operation := cmd.Args[1]
+	switch operation {
+	case "apply-config":
+		log.Info().Str("node", cmd.Node).Msg("Applying Talos configuration")
+	case "upgrade":
+		log.Info().Str("node", cmd.Node).Msg("Upgrading Talos")
+	}
+	defer helper.StartProgress(fmt.Sprintf("Waiting for Talos %s on %s", operation, cmd.Node))()
 	out, stderr, err := runCommand(cmd.Args, false)
 	if err != nil {
 		return []byte(out), fmt.Errorf("node %s, %s: %w: %s", cmd.Node, cmd.Args[1], err, strings.TrimSpace(stderr))
@@ -162,7 +170,8 @@ func ExecCmds(commands []Command, healthcheck bool) error {
 		}
 		if healthcheck && disruptive && operation != "reset" {
 			if bootID != "" && strings.Contains(strings.ToLower(string(out)), "with a reboot") {
-				deadline := time.Now().Add(15 * time.Minute)
+				start := time.Now()
+				deadline := start.Add(15 * time.Minute)
 				for {
 					current, err := readBootID(cmd.Node)
 					if err == nil && current != bootID {
@@ -171,6 +180,7 @@ func ExecCmds(commands []Command, healthcheck bool) error {
 					if time.Now().After(deadline) {
 						return fmt.Errorf("node %s did not complete its requested reboot", cmd.Node)
 					}
+					log.Info().Str("node", cmd.Node).Msgf("Waiting for reboot (%s elapsed)", time.Since(start).Truncate(time.Second))
 					recoveryDelay()
 				}
 			}

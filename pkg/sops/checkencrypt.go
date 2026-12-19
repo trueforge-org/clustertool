@@ -188,7 +188,6 @@ func CheckFilesAndReportEncryption(tryEncrypt bool, checkStaged bool) error {
 
 	// Step 6: If no unencrypted files are found, print a success message and exit with code 0.
 	log.Info().Msg("All files are encrypted.")
-	fmt.Println("All files are encrypted.")
 	os.Exit(0)
 
 	return nil

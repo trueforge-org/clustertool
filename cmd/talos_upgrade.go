@@ -44,7 +44,7 @@ var upgrade = &cobra.Command{
 			return err
 		}
 
-		log.Info().Msg("Running Cluster Upgrade")
+		log.Info().Msg("Starting cluster upgrade")
 
 		if err := gencmd.GenConfig(nil); err != nil {
 			return err
@@ -69,6 +69,7 @@ var upgrade = &cobra.Command{
 		}
 
 		if talosOnly {
+			log.Info().Msg("Talos upgrade completed successfully")
 			return nil
 		}
 		log.Info().Msg("Running one cluster-wide Kubernetes upgrade after the selected Talos nodes")
@@ -76,12 +77,13 @@ var upgrade = &cobra.Command{
 			return err
 		}
 
-		log.Info().Msg("(re)Loading KubeConfig)")
+		log.Info().Msg("Retrieving kubeconfig")
 		kubeconfigcmds := gencmd.GenPlain("kubeconfig", "", []string{"-f"})
 		if err := gencmd.ExecCmd(kubeconfigcmds[0]); err != nil {
 			return err
 		}
 
+		log.Info().Msg("Cluster upgrade completed successfully")
 		return nil
 	},
 }

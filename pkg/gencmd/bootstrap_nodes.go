@@ -25,13 +25,15 @@ func bootstrapTalosNodes(inv *clusterconfig.Inventory, applyNode func(string) er
 				return fmt.Errorf("apply node %s for bootstrap: %w", node.Name, err)
 			}
 		case "booting", "running":
+			log.Info().Str("node", node.Address).Msgf("Node already %s, skipping configuration apply", stage)
 		default:
 			return fmt.Errorf("node %s is in unexpected stage %s during bootstrap", node.Name, stage)
 		}
 	}
 
 	log.Info().Msg("Bootstrap: checking for an existing bootstrapped control plane; this may take up to 30 seconds per control-plane node")
-	if _, err := ExistingControlPlane(inv); err == nil {
+	if address, err := ExistingControlPlane(inv); err == nil {
+		log.Info().Str("node", address).Msg("Existing etcd membership confirmed, skipping bootstrap")
 		return nil
 	}
 	bootstrapNode := inv.Bootstrap().Address
