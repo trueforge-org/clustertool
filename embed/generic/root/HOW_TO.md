@@ -159,9 +159,11 @@ IP, network alias selector, disk selector and installer image.
 Use three control planes if you need control-plane availability during a reboot.
 
 `kubernetesVersion` sets the generated Kubernetes component images unless a custom
-patch overrides an image. Installer patches use `${TALOS_VERSION}` from
-`talosVersion`. This does not change the Talosctl bundled with ClusterTool:
-a different major/minor version produces a warning and asks whether to continue.
+patch overrides an image. `talosVersion` selects the Talos version used to
+generate machine configurations and new cluster secrets. Existing secrets are
+reused. Installer patches use the same version through `${TALOS_VERSION}`.
+ClusterTool still uses its bundled `talosctl` and asks whether to continue
+if its major or minor version differs from the configured version.
 Changing version values alone does not perform an upgrade.
 
 ### Without a VIP
