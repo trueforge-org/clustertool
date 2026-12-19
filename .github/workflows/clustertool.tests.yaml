@@ -1,12 +1,19 @@
 name: clustertool-go-tests
 on:
   pull_request:
+  push:
+    branches:
+      - main
+    paths:
+      - 'go.mod'
+      - '.github/workflows/clustertool.tests.yaml'
 permissions:
   contents: read
 jobs:
 
   # Detect whether Go sources changed, so heavy jobs can be skipped when irrelevant.
   check_changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       changes_detected: ${{ steps.filter.outputs.changed }}
@@ -29,7 +36,7 @@ jobs:
             - '.github/workflows/clustertool.tests.yaml'
 
   # Main validation job: build, unit tests, init/genconfig roundtrip, and SOPS checks.
-  build:
+  test-linux:
     needs: check_changes
     runs-on:
       group: default    
@@ -42,7 +49,9 @@ jobs:
       #     go-version: stable
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Download Talos CLI assets
+      - name: Prepare Linux Talos CLI
+        env:
+          TALOSCTL_TARGET: linux_amd64
         run: |
           bash embed/download_talosctl.sh
           mkdir -p "${RUNNER_TEMP}/talos-bin"
@@ -51,7 +60,8 @@ jobs:
           echo "${RUNNER_TEMP}/talos-bin" >> "$GITHUB_PATH"
 
       # Compile and run unit tests first so failures surface early.
-      - run:  |
+      - name: Build, run Go tests with race detection and check CLI info
+        run: |
           set -euo pipefail
 
           # Helper to print readable command boundaries in logs.
@@ -178,7 +188,10 @@ jobs:
 
   test-windows:
     needs: check_changes
-    if: needs.check_changes.outputs.changes_detected == 'true'
+    # Pushes to main skip the PR filter and warm the shared Windows cache.
+    if: >-
+      (github.event_name == 'push' && !cancelled()) ||
+      (success() && needs.check_changes.outputs.changes_detected == 'true')
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -188,13 +201,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.mod
+            .github/workflows/clustertool.tests.yaml
 
       - name: Prepare Windows Talos CLI
         shell: bash
