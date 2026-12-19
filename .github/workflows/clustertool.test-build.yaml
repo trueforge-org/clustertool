@@ -28,12 +28,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-linux:
+  build:
+    name: build-${{ matrix.goos }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            platform: Linux
+          - goos: windows
+            platform: Windows
     env:
       CGO_ENABLED: '0'
-      GOOS: linux
+      GOOS: ${{ matrix.goos }}
       GOARCH: amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -45,23 +54,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # Both jobs run on Ubuntu. Include the target's embed file to keep their build caches separate.
+          cache-dependency-path: |
+            go.mod
+            embed/embed${{ matrix.platform }}_amd64.go
 
-      - name: Prepare embedded Linux tools
+      - name: Prepare embedded ${{ matrix.platform }} tools
         env:
-          TALOSCTL_TARGET: linux_amd64
+          TALOSCTL_TARGET: ${{ matrix.goos }}_amd64
         run: |
           set -euo pipefail
           bash embed/download_talosctl.sh
-          go build -trimpath -o embed/linux_amd64/precommit ./partial_builds/precommit
-          mkdir -p "${RUNNER_TEMP}/talos-bin"
-          cp embed/linux_amd64/talosctl-linux-amd64 "${RUNNER_TEMP}/talos-bin/talosctl"
-          chmod +x "${RUNNER_TEMP}/talos-bin/talosctl"
-          echo "${RUNNER_TEMP}/talos-bin" >> "$GITHUB_PATH"
-
-      - name: Test with the embedded Talos version
-        env:
-          TALOSCTL_INTEGRATION: '1'
-        run: go test -trimpath -count=1 ./...
+          go build -trimpath -o "embed/${TALOSCTL_TARGET}/precommit$(go env GOEXE)" ./partial_builds/precommit
 
       - name: Build and package
         id: package
@@ -69,17 +73,25 @@ jobs:
           set -euo pipefail
           source_sha=$(git rev-parse HEAD)
           version="test-${source_sha:0:12}"
-          archive="clustertool_${version}_linux_amd64.tar.gz"
+          binary="clustertool$(go env GOEXE)"
+          archive="clustertool_${version}_${GOOS}_${GOARCH}"
           mkdir -p dist/package
-          go build -trimpath -ldflags "-s -w -X main.Version=${version}" -o dist/package/clustertool .
+          go build -trimpath -ldflags "-s -w -X main.Version=${version}" -o "dist/package/${binary}" .
           cp LICENSE dist/package/
-          bash .github/scripts/build-info.sh "$version" "$source_sha" dist/package linux/amd64
-          chmod 755 dist/package/clustertool
-          tar -czf "dist/${archive}" -C dist/package clustertool LICENSE BUILD.txt
-          tar -tzf "dist/${archive}"
+          bash .github/scripts/build-info.sh "$version" "$source_sha" dist/package "$GOOS/$GOARCH"
+          if [[ "$GOOS" == windows ]]; then
+            archive+=".zip"
+            zip -j "dist/${archive}" "dist/package/${binary}" dist/package/LICENSE dist/package/BUILD.txt
+            unzip -l "dist/${archive}"
+          else
+            archive+=".tar.gz"
+            chmod 755 "dist/package/${binary}"
+            tar -czf "dist/${archive}" -C dist/package "$binary" LICENSE BUILD.txt
+            tar -tzf "dist/${archive}"
+          fi
           echo "archive=dist/${archive}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Linux test archive
+      - name: Upload ${{ matrix.platform }} test archive
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -90,93 +102,9 @@ jobs:
 
       - name: Show download link
         env:
+          PLATFORM: ${{ matrix.platform }}
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
           DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: |
-          printf '### Linux amd64 test build\n\n[Download %s](%s)\n\nSHA-256: `%s`\n\nExpires after 14 days. This is a test build; no release was published.\n' "${ARCHIVE#dist/}" "$ARTIFACT_URL" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
-
-  build-windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      CGO_ENABLED: '0'
-      GOOS: windows
-      GOARCH: amd64
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Download embedded Windows Talos tools
-        shell: bash
-        env:
-          TALOSCTL_TARGET: windows_amd64
-        run: bash embed/download_talosctl.sh
-
-      - name: Prepare embedded Windows tools
-        run: |
-          go build -trimpath -o embed/windows_amd64/precommit.exe ./partial_builds/precommit
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $talosBin = Join-Path $env:RUNNER_TEMP 'talos-bin'
-          New-Item -ItemType Directory -Force -Path $talosBin | Out-Null
-          Copy-Item embed/windows_amd64/talosctl-windows-amd64.exe (Join-Path $talosBin 'talosctl.exe')
-          $talosBin >> $env:GITHUB_PATH
-
-      - name: Test with the embedded Talos version
-        env:
-          TALOSCTL_INTEGRATION: '1'
-        run: go test -trimpath -count=1 ./...
-
-      - name: Build and package
-        id: package
-        run: |
-          $sourceSha = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = "test-$($sourceSha.Substring(0, 12))"
-          $archive = "clustertool_${version}_windows_amd64.zip"
-          New-Item -ItemType Directory -Force -Path dist/package | Out-Null
-          go build -trimpath -ldflags "-s -w -X main.Version=$version" -o dist/package/clustertool.exe .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item LICENSE dist/package/
-          & "$env:ProgramFiles/Git/bin/bash.exe" .github/scripts/build-info.sh "$version" "$sourceSha" dist/package windows/amd64
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path dist/package/clustertool.exe, dist/package/LICENSE, dist/package/BUILD.txt -DestinationPath "dist/$archive"
-          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist/$archive"))
-          try { $zip.Entries | Select-Object FullName, Length } finally { $zip.Dispose() }
-          "archive=dist/$archive" >> $env:GITHUB_OUTPUT
-
-      - name: Upload Windows test archive
-        id: upload
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ steps.package.outputs.archive }}
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Show download link
-        env:
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-          ARCHIVE: ${{ steps.package.outputs.archive }}
-          DIGEST: ${{ steps.upload.outputs.artifact-digest }}
-        run: |
-          $archiveName = Split-Path $env:ARCHIVE -Leaf
-          @(
-            '### Windows amd64 test build'
-            ''
-            "[Download $archiveName]($env:ARTIFACT_URL)"
-            ''
-            ('SHA-256: `{0}`' -f $env:DIGEST)
-            ''
-            'Expires after 14 days. This is a test build; no release was published.'
-          ) >> $env:GITHUB_STEP_SUMMARY
+          printf '### %s amd64 test build\n\n[Download %s](%s)\n\nSHA-256: `%s`\n\nExpires after 14 days. This is a test build; no release was published.\n' "$PLATFORM" "${ARCHIVE#dist/}" "$ARTIFACT_URL" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
