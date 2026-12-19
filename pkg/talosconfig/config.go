@@ -42,6 +42,11 @@ func EnsureSecrets() error {
 		return err
 	}
 
+	inv, err := clusterconfig.LoadInventory()
+	if err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(filepath.Dir(secretPath), 0o700); err != nil {
 		return fmt.Errorf("create Talos directory: %w", err)
 	}
@@ -52,7 +57,7 @@ func EnsureSecrets() error {
 	}
 	defer os.RemoveAll(dir)
 	temporary := filepath.Join(dir, "secrets.yaml")
-	if err := runTalosctl("gen", "secrets", "--output-file", temporary); err != nil {
+	if err := runTalosctl("gen", "secrets", "--talos-version", inv.TalosVersion, "--output-file", temporary); err != nil {
 		return err
 	}
 	data, err := os.ReadFile(temporary)

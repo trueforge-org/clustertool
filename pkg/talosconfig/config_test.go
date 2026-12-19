@@ -67,6 +67,17 @@ func TestExistingSecretsAndIdentityGuard(t *testing.T) {
 		}
 		os.Remove(path)
 	}
+	// Without an inventory, new secrets must never fall back to talosctl's defaults.
+	if err := os.Remove(filepath.Join(helper.TalosPath, "clustertool.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureSecrets(); err == nil || !strings.Contains(err.Error(), "clustertool.yaml") {
+		t.Fatalf("expected a missing inventory error, got %v", err)
+	}
+	if _, err := os.Stat(SecretsPath()); !os.IsNotExist(err) {
+		t.Fatal("created secrets without an inventory")
+	}
+
 	original := []byte("opaque encrypted secrets must remain unchanged")
 	os.WriteFile(SecretsPath(), original, 0600)
 	if err := EnsureSecrets(); err != nil {
