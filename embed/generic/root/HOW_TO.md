@@ -376,8 +376,19 @@ The node reboots and ClusterTool waits for recovery. Without `--talos-only`, the
 command also performs one cluster-wide Kubernetes upgrade, even when you select
 only one node. Use `clustertool talos upgrade all` to upgrade all configured nodes.
 
-A two-control-plane cluster cannot keep etcd quorum during a reboot: rolling
-upgrades are refused and apply is restricted to changes that do not reboot.
+After applying configuration or upgrading an existing control plane, ClusterTool
+checks that the node and its etcd service stay healthy for 30 seconds. It then
+checks all voting members before continuing. A failed check during stabilization
+restarts the 30-second window. If the node does not stabilize within 15 minutes,
+ClusterTool stops.
+
+With two voting etcd members, both must be healthy. ClusterTool asks once before
+upgrading a control plane because each reboot interrupts Kubernetes writes until
+both members recover. Verify your etcd backup first. Without confirmation the
+upgrade stops. With two voters, `apply` still uses `--mode=no-reboot`. On Talos
+1.15 a configuration change can restart etcd and temporarily interrupt quorum
+even without a node reboot.
+
 A single-control-plane upgrade causes temporary control-plane downtime.
 Tuppr independently uses each node's running schematic; it does not read
 `clustertool.yaml`.
