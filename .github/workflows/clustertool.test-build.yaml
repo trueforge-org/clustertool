@@ -11,6 +11,7 @@ on:
       - 'embed/**'
       - '!embed/generic/kubernetes/**'
       - '!**/*_test.go'
+      - '.github/workflows/clustertool.test-build.yaml'
   push:
     branches:
       - main
