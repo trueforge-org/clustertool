@@ -175,3 +175,39 @@ jobs:
 
           log_step "Leave temp workspace"
           popd >/dev/null
+
+  test-windows:
+    needs: check_changes
+    if: needs.check_changes.outputs.changes_detected == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      GOOS: windows
+      GOARCH: amd64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare Windows Talos CLI
+        shell: bash
+        env:
+          TALOSCTL_TARGET: windows_amd64
+        run: |
+          set -euo pipefail
+          bash embed/download_talosctl.sh
+          mkdir -p "${RUNNER_TEMP}/talos-bin"
+          cp embed/windows_amd64/talosctl-windows-amd64.exe "${RUNNER_TEMP}/talos-bin/talosctl.exe"
+          echo "${RUNNER_TEMP}/talos-bin" >> "$GITHUB_PATH"
+
+      - name: Test with the embedded Talos version
+        env:
+          TALOSCTL_INTEGRATION: '1'
+        run: go test -trimpath -count=1 ./...
