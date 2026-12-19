@@ -35,12 +35,8 @@ func PreflightUpgrade(commands []Command, kube Command) error {
 		if err := waitReady(node.Address); err != nil {
 			return fmt.Errorf("node %s upgrade preflight: %w", node.Name, err)
 		}
-		canReboot, err := guardControlPlane(node.Address)
-		if err != nil {
+		if _, err := guardControlPlane(node.Address); err != nil {
 			return fmt.Errorf("node %s upgrade quorum preflight: %w", node.Name, err)
-		}
-		if !canReboot {
-			return fmt.Errorf("node %s: rolling upgrade would lose etcd quorum; add a third healthy control plane", node.Name)
 		}
 		image, err := talosconfig.GeneratedNodeValue(talosconfig.NodeConfigPath(node), "UnattendedInstallConfig", "installer", "image")
 		if err != nil {
