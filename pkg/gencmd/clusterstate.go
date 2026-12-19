@@ -2,9 +2,11 @@ package gencmd
 
 import (
 	"fmt"
+	"strings"
+
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
-	"strings"
+	"github.com/trueforge-org/clustertool/pkg/helper"
 )
 
 // ExistingControlPlane proves authenticated etcd access before choosing a join
@@ -15,7 +17,10 @@ func ExistingControlPlane(inv *clusterconfig.Inventory) (string, error) {
 			continue
 		}
 		cmd := nodeCommand("etcd", n, "members", "-e", n.Address)
-		if out, stderr, err := runCommand(cmd.Args, true); err == nil {
+		stop := helper.StartProgress("Checking etcd membership on " + n.Address)
+		out, stderr, err := runCommand(cmd.Args, true)
+		stop()
+		if err == nil {
 			if strings.TrimSpace(stderr) != "" {
 				log.Warn().Str("node", n.Name).Msg(strings.TrimSpace(stderr))
 			}

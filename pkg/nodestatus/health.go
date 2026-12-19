@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/trueforge-org/clustertool/pkg/helper"
 )
 
 func CheckHealth(node string, status string, silent bool) error {
@@ -14,11 +15,11 @@ func CheckHealth(node string, status string, silent bool) error {
 	out, err := CheckStatus(node)
 	if err != nil {
 		errstring := "healthcheck failed. status: " + string(out) + " error: " + err.Error()
-		if !silent {
-			log.Error().Msgf("Healthcheck: check on node : failed %v", node)
-			log.Error().Msgf("failed with error:  %s", errstring)
+		if silent {
+			log.Debug().Err(err).Str("node", node).Msg("Healthcheck failed")
+		} else {
+			log.Error().Err(err).Str("node", node).Msg("Healthcheck failed")
 		}
-		log.Error().Err(err).Str("node", node).Msg("Healthcheck failed")
 		return errors.New(errstring)
 	}
 
@@ -31,13 +32,13 @@ func CheckHealth(node string, status string, silent bool) error {
 		return err
 	}
 	if !silent {
-		log.Info().Msgf("Healthcheck: node currently reporting status:  %v %v", node, out)
+		log.Debug().Msgf("Healthcheck: node currently reporting status:  %v %v", node, out)
 	}
 
 	if status != "" && strings.Contains(out, status) {
 		if !silent {
 			response := "Healthcheck: detected node " + node + " in mode " + status + " , continuing..."
-			log.Info().Msg(response)
+			log.Debug().Msg(response)
 		}
 	} else if status == "" && strings.Contains(out, "maintenance") {
 		response := "Healthcheck: WARN detected node " + node + " in mode " + "maintenance" + ".\nLikely a new node, so trying commands anyway. Continuing..."
@@ -69,11 +70,12 @@ func WaitForHealth(node string, status []string) (string, error) {
 	if len(status) > 0 {
 		statusmsg = strings.Join(status, ", ")
 	} else {
-		statusmsg = "running"
+		statusmsg = "ready"
 		status = []string{"ready"}
 	}
 
-	log.Info().Msgf("Healthcheck: Waiting for Node %s to reach status: %s", node, statusmsg)
+	defer helper.StartProgress("Waiting for node " + node + " to reach status " + statusmsg)()
+	log.Debug().Str("node", node).Msgf("Checking for node status %s", statusmsg)
 
 	// Duration constants
 	checkInterval := 10 * time.Second
@@ -97,6 +99,7 @@ func WaitForHealth(node string, status []string) (string, error) {
 		}
 	}
 
+	log.Info().Str("node", node).Msgf("Waiting for node status %s", statusmsg)
 	// Loop to run CheckHealth every 10 seconds for a maximum of 15 minutes
 	for {
 		select {
@@ -105,11 +108,10 @@ func WaitForHealth(node string, status []string) (string, error) {
 			for _, check := range status {
 				err := CheckHealth(node, check, true)
 				if err == nil {
-					log.Info().Str("node", node).Str("status", check).Msg("Periodic health check passed")
+					log.Debug().Str("node", node).Str("status", check).Msg("Periodic health check passed")
 					return check, nil
 				}
 			}
-
 		case <-timer.C:
 			log.Info().Msg("Max duration reached. Stopping health checks.")
 			return "ERROR", errors.New("timeout waiting for Node to boot")

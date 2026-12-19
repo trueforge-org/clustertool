@@ -37,6 +37,7 @@ func ApplyChartCRDs(ctx context.Context, chart HelmChart, repos map[string]*Helm
 	}
 	defer os.RemoveAll(workDir)
 
+	defer helper.StartProgress("Applying CRDs from " + chart.Release.Metadata.Name)()
 	prepared, vals, err := prepareChart(workDir, repoURL, chartName, version, chart.ChartPath, chart.Release)
 	if err != nil {
 		return err
@@ -46,7 +47,7 @@ func ApplyChartCRDs(ctx context.Context, chart HelmChart, repos map[string]*Helm
 		return err
 	}
 	if len(data) == 0 {
-		log.Info().Msgf("Bootstrap: No CRDs rendered for %s", chart.Release.Metadata.Name)
+		log.Info().Msgf("No CRDs rendered for %s", chart.Release.Metadata.Name)
 		return nil
 	}
 	path := filepath.Join(workDir, "crds.yaml")

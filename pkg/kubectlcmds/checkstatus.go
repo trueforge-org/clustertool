@@ -7,6 +7,7 @@ import (
     "time"
 
     "github.com/rs/zerolog/log"
+    "github.com/trueforge-org/clustertool/pkg/helper"
     metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
     "k8s.io/client-go/kubernetes"
     "k8s.io/client-go/tools/clientcmd"
@@ -35,8 +36,16 @@ func CheckStatus(requiredPods []string, excludePod []string, timeout time.Durati
     // Maximum duration to wait (timeout in minutes)
     maxDuration := timeout * time.Minute
     endTime := time.Now().Add(maxDuration)
+    var lastReport string
+    report := func(message string) {
+        if message != lastReport {
+            log.Info().Msg(message)
+            lastReport = message
+        }
+    }
 
     log.Info().Msg("Checking status of required pods")
+    defer helper.StartProgress("Waiting for required Kubernetes pods")()
     log.Debug().Msgf("required pods: %v, excluding pods: %v", requiredPods, excludePod)
 
     for time.Now().Before(endTime) {
@@ -46,7 +55,7 @@ func CheckStatus(requiredPods []string, excludePod []string, timeout time.Durati
         pods, err := clientset.CoreV1().Pods("").List(context.TODO(), metav1.ListOptions{})
         if err != nil {
             log.Debug().Err(err).Msg("Error listing pods")
-            log.Warn().Msg("Cannot recieve pods (yet), waiting before checking again")
+            report("Waiting for the Kubernetes API to list pods")
             time.Sleep(5 * time.Second)
             continue
         }
@@ -82,18 +91,25 @@ func CheckStatus(requiredPods []string, excludePod []string, timeout time.Durati
         }
 
         if allRunning {
-            log.Info().Msg("All required pods are running")
+            log.Info().Msgf("All required pods are running (%d/%d)", len(requiredPods), len(requiredPods))
             return nil
         }
 
-        log.Warn().Msg("Not all required pods are running, waiting before checking again")
+        var missing []string
+        for _, name := range requiredPods {
+            if !requiredPodsMap[name] {
+                missing = append(missing, name)
+            }
+        }
+        report(fmt.Sprintf("Required pods running %d/%d, waiting for %s",
+            len(requiredPods)-len(missing), len(requiredPods), strings.Join(missing, ", ")))
         // Wait for 5 seconds before checking again
         time.Sleep(5 * time.Second)
     }
 
     log.Error().Dur("timeout", maxDuration).
         Msg("timeout: not all required pods are running")
-    
+
     return fmt.Errorf(
         "timeout: not all required pods are running after %s",
         maxDuration,

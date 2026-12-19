@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/embed"
 	"github.com/trueforge-org/clustertool/pkg/helper"
@@ -19,8 +21,36 @@ func baseStatusCMD(node string) []string {
 	return argsslice[:]
 }
 
+// These observations only select log levels for this CLI invocation.
+// Every check still queries Talos, including repeated checks on the same node.
+var lastStageLog, lastReadinessLog sync.Map
+
+func nodeLog(node string, repeated bool) *zerolog.Event {
+	if repeated {
+		return log.Debug().Str("node", node)
+	}
+	return log.Info().Str("node", node)
+}
+
+func logStage(node, stage string) {
+	previous, _ := lastStageLog.Swap(node, stage)
+	if previous != nil && previous != stage {
+		// Report readiness again after a stage change, but keep the poll itself at DEBUG.
+		if _, checked := lastReadinessLog.Load(node); checked {
+			lastReadinessLog.Store(node, nil)
+		}
+	}
+	event := nodeLog(node, previous == stage).Str("status", stage)
+	if stage == "maintenance" {
+		event.Msg("Node is in maintenance mode")
+	} else {
+		event.Msg("Node status retrieved successfully")
+	}
+}
+
 func CheckStatus(node string) (string, error) {
-	log.Info().Str("node", node).Msg("Checking node status")
+	_, checked := lastStageLog.LoadOrStore(node, nil)
+	nodeLog(node, checked).Msg("Checking node status")
 
 	argsslice := append(baseStatusCMD(node), "-o", "jsonpath={.spec.stage}")
 	out, stderr, err := runCommand(argsslice, true)
@@ -36,10 +66,10 @@ func CheckStatus(node string) (string, error) {
 			if strings.TrimSpace(stderr2) != "" {
 				log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr2))
 			}
-			log.Info().Msg("Successfully retrieved node status with insecure flag")
 			if strings.TrimSpace(out2) != "maintenance" {
 				return "ERROR", fmt.Errorf("node %s reported %q; refusing insecure access outside maintenance", node, strings.TrimSpace(out2))
 			}
+			logStage(node, "maintenance")
 			return "maintenance", nil
 		} else {
 			return "ERROR", fmt.Errorf("node %s status: %w: %s", node, err, strings.TrimSpace(stderr))
@@ -48,12 +78,15 @@ func CheckStatus(node string) (string, error) {
 	if strings.TrimSpace(stderr) != "" {
 		log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr))
 	}
-	log.Info().Str("status", strings.TrimSpace(out)).Msg("Node status retrieved successfully")
-	return strings.TrimSpace(out), nil
+	stage := strings.TrimSpace(out)
+	logStage(node, stage)
+	return stage, nil
 }
 
-func CheckReadyStatus(node string, silent bool) (string, error) {
-	log.Info().Str("node", node).Msg("Checking node readiness status")
+// CheckReadyStatus reports transitions even when called from a silent health check.
+func CheckReadyStatus(node string, _ bool) (string, error) {
+	_, checked := lastReadinessLog.LoadOrStore(node, nil)
+	nodeLog(node, checked).Msg("Checking node readiness status")
 
 	argsslice := append(baseStatusCMD(node), "-o", "jsonpath={.spec.status.ready}")
 	out, stderr, err := runCommand(argsslice, true)
@@ -64,10 +97,14 @@ func CheckReadyStatus(node string, silent bool) (string, error) {
 	if strings.TrimSpace(stderr) != "" {
 		log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr))
 	}
-	if strings.TrimSpace(out) == "true" {
-		log.Info().Msg("Node is ready")
+	ready := strings.TrimSpace(out)
+	previous, _ := lastReadinessLog.Swap(node, ready)
+	event := nodeLog(node, previous == ready)
+	if ready == "true" {
+		event.Msg("Node is ready")
 	} else {
-		return strings.TrimSpace(out), fmt.Errorf("node %s is not ready", node)
+		event.Msg("Node is not ready")
+		return ready, fmt.Errorf("node %s is not ready", node)
 	}
-	return strings.TrimSpace(out), nil
+	return ready, nil
 }

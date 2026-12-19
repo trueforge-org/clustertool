@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
@@ -40,6 +41,10 @@ func ReadClusterSettings(file string) (map[string]string, error) {
 	return sourceEnv, nil
 }
 
+var logSettingsLoaded = sync.OnceFunc(func() {
+	log.Info().Msg("Cluster settings loaded successfully")
+})
+
 // LoadTalEnv loads the shared settings into the environment for ClusterTool.
 func LoadTalEnv(noFail bool) error {
 	sourceEnv, err := ReadClusterSettings(helper.ClusterSettingsFile)
@@ -56,7 +61,7 @@ func LoadTalEnv(noFail bool) error {
 	if err := clusterEnvtoEnv(); err != nil {
 		return err
 	}
-	log.Info().Msg("Cluster settings loaded successfully")
+	logSettingsLoaded()
 	return nil
 }
 

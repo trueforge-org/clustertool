@@ -48,7 +48,7 @@ func resumeHelmRelease(config *action.Configuration, name string, wait, waitForJ
 			return true, fmt.Errorf("wait for existing release %s: %w", name, err)
 		}
 	}
-	log.Info().Msgf("Bootstrap: release %s is already deployed; keeping it", name)
+	log.Info().Msgf("Keeping already deployed Helm release %s", name)
 	return true, nil
 }
 
