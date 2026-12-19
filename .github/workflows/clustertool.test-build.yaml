@@ -3,8 +3,14 @@ name: clustertool-test-build
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'embed/generic/kubernetes/**'
+    paths:
+      - '*.go'
+      - 'cmd/**/*.go'
+      - 'pkg/**/*.go'
+      - 'partial_builds/precommit/**/*.go'
+      - 'embed/**'
+      - '!embed/generic/kubernetes/**'
+      - '!**/*_test.go'
   push:
     branches:
       - main
