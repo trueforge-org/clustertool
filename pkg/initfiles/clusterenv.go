@@ -97,7 +97,10 @@ func CheckEnvVariables() error {
 		if err != nil || ip.Zone() != "" {
 			return fmt.Errorf("%s must be an IP address without a subnet prefix", key)
 		}
-		addresses[key] = ip.Unmap()
+		if ip.Is4In6() {
+			return fmt.Errorf("%s cannot be an IPv4-mapped IPv6 address. Use %s instead", key, ip.Unmap())
+		}
+		addresses[key] = ip
 	}
 	metallbRange, hasMetalLBRange := helper.TalEnv["METALLB_RANGE"]
 	var start, end netip.Addr
@@ -109,7 +112,9 @@ func CheckEnvVariables() error {
 		var e1, e2 error
 		start, e1 = netip.ParseAddr(strings.TrimSpace(parts[0]))
 		end, e2 = netip.ParseAddr(strings.TrimSpace(parts[1]))
-		start, end = start.Unmap(), end.Unmap()
+		if start.Is4In6() || end.Is4In6() {
+			return fmt.Errorf("METALLB_RANGE cannot contain IPv4-mapped IPv6 addresses")
+		}
 		if e1 != nil || e2 != nil || start.Zone() != "" || end.Zone() != "" || start.BitLen() != end.BitLen() || start.Compare(end) > 0 {
 			return fmt.Errorf("METALLB_RANGE must contain valid, ordered IP addresses of the same family")
 		}
@@ -134,13 +139,13 @@ func CheckEnvVariables() error {
 			return fmt.Errorf("%s cannot overlap VIP or gateway", key)
 		}
 		for _, node := range inv.Nodes {
-			if ip == netip.MustParseAddr(node.Address).Unmap() {
+			if ip == netip.MustParseAddr(node.Address) {
 				return fmt.Errorf("%s conflicts with node %s management address", key, node.Name)
 			}
 		}
 	}
 	for _, node := range inv.Nodes {
-		ip := netip.MustParseAddr(node.Address).Unmap()
+		ip := netip.MustParseAddr(node.Address)
 		if ip == addresses["VIP"] || ip == addresses["GATEWAY"] {
 			return fmt.Errorf("node %s management address overlaps VIP or gateway", node.Name)
 		}
@@ -148,22 +153,34 @@ func CheckEnvVariables() error {
 			return fmt.Errorf("node %s management address conflicts with METALLB_RANGE", node.Name)
 		}
 	}
+	var podNet netip.Prefix
 	for _, key := range []string{"PODNET", "SVCNET"} {
-		_, prefix, err := net.ParseCIDR(helper.TalEnv[key])
+		prefix, err := netip.ParsePrefix(helper.TalEnv[key])
 		if err != nil {
 			return fmt.Errorf("invalid %s: %w", key, err)
 		}
+		if prefix.Addr().Is4In6() {
+			return fmt.Errorf("%s cannot use an IPv4-mapped IPv6 address", key)
+		}
+		if network := prefix.Masked(); prefix != network {
+			return fmt.Errorf("%s must be a network address. Received %s, expected %s", key, prefix, network)
+		}
+		if key == "PODNET" {
+			podNet = prefix
+		} else if podNet.Overlaps(prefix) {
+			return fmt.Errorf("PODNET (%s) overlaps SVCNET (%s)", podNet, prefix)
+		}
 		for _, name := range []string{"VIP", "GATEWAY", "ENVOY_INTERNAL_IP", "ENVOY_EXTERNAL_IP", "BLOCKY_IP", "HEADLAMP_IP"} {
-			if ip, exists := addresses[name]; exists && prefix.Contains(net.ParseIP(ip.String())) {
+			if ip, exists := addresses[name]; exists && prefix.Contains(ip) {
 				return fmt.Errorf("%s cannot be in %s", name, key)
 			}
 		}
 		for _, node := range inv.Nodes {
-			if prefix.Contains(net.ParseIP(node.Address)) {
+			if prefix.Contains(netip.MustParseAddr(node.Address)) {
 				return fmt.Errorf("node %s management address conflicts with %s", node.Name, key)
 			}
 		}
-		if hasMetalLBRange && (prefix.Contains(net.ParseIP(start.String())) || prefix.Contains(net.ParseIP(end.String())) || inRange(netip.MustParseAddr(prefix.IP.String()).Unmap())) {
+		if hasMetalLBRange && (prefix.Contains(start) || prefix.Contains(end) || inRange(prefix.Addr())) {
 			return fmt.Errorf("METALLB_RANGE overlaps %s", key)
 		}
 	}

@@ -95,6 +95,9 @@ func LoadInventory() (*Inventory, error) {
 		if err != nil || ip.Zone() != "" || addresses[ip.String()] {
 			return nil, fmt.Errorf("node %s: invalid or duplicate management IP %q", n.Name, n.Address)
 		}
+		if ip.Is4In6() {
+			return nil, fmt.Errorf("node %s: management IP cannot be an IPv4-mapped IPv6 address. Use %s instead", n.Name, ip.Unmap())
+		}
 		names[n.Name], addresses[ip.String()] = true, true
 		inv.Nodes[index].Address = ip.String()
 		if n.Role == "control-plane" {
