@@ -1,7 +1,6 @@
 package helper
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,11 @@ func TestCommandChild(t *testing.T) {
 	mode := os.Getenv("CLUSTERTOOL_COMMAND_TEST")
 	if mode == "" {
 		return
+	}
+	if mode == "stream" {
+		fmt.Fprintln(os.Stdout, "bootstrap is not available yet")
+		fmt.Fprintln(os.Stderr, "x509: certificate signed by unknown authority")
+		os.Exit(7)
 	}
 	fmt.Fprint(os.Stdout, "maintenance")
 	fmt.Fprint(os.Stderr, "WARNING: server version is older than client version\n")
@@ -52,12 +56,33 @@ func TestRunCommandWithTimeout(t *testing.T) {
 	}
 }
 
-func TestFilteredWriterConsumesHiddenBytes(t *testing.T) {
-	var output bytes.Buffer
-	writer := filteredWriter{writer: &output, filters: []string{"certificate signed by unknown authority"}}
-	input := []byte("certificate signed by unknown authority\nWARNING: version mismatch\n")
-	n, err := writer.Write(input)
-	if err != nil || n != len(input) || output.String() != "WARNING: version mismatch\n" {
-		t.Fatalf("n=%d err=%v output=%q", n, err, output.String())
+func TestRunCommandStreamsUnfilteredOutput(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLUSTERTOOL_COMMAND_TEST", "stream")
+	stdout, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdout.Close()
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	originalOut, originalErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = stdout, stderr
+	out, diagnostic, err := RunCommandWithTimeout([]string{exe, "-test.run=^TestCommandChild$"}, false)
+	os.Stdout, os.Stderr = originalOut, originalErr
+	if err == nil || out != "bootstrap is not available yet\n" || diagnostic != "x509: certificate signed by unknown authority\n" {
+		t.Fatalf("stdout=%q stderr=%q err=%v", out, diagnostic, err)
+	}
+	for file, want := range map[*os.File]string{stdout: out, stderr: diagnostic} {
+		got, err := os.ReadFile(file.Name())
+		if err != nil || string(got) != want {
+			t.Fatalf("streamed %q, want %q, err=%v", got, want, err)
+		}
 	}
 }

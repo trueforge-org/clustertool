@@ -6,6 +6,7 @@ import (
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
 	"github.com/trueforge-org/clustertool/pkg/helper"
 	"github.com/trueforge-org/clustertool/pkg/nodestatus"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -65,7 +66,11 @@ func executeCommand(cmd Command) ([]byte, error) {
 	defer helper.StartProgress(fmt.Sprintf("Waiting for Talos %s on %s", operation, cmd.Node))()
 	out, stderr, err := runCommand(cmd.Args, false)
 	if err != nil {
-		return []byte(out), fmt.Errorf("node %s, %s: %w: %s", cmd.Node, cmd.Args[1], err, strings.TrimSpace(stderr))
+		// Keep the full diagnostics on the exit error without replaying the live output.
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitErr.Stderr = []byte(stderr)
+		}
+		return []byte(out), fmt.Errorf("node %s, %s: %w", cmd.Node, operation, err)
 	}
 	return []byte(out), nil
 }
