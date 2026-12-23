@@ -5,7 +5,7 @@ set -euo pipefail
 
 # Define the version
 # renovate: datasource=github-releases depName=siderolabs/talos
-version="v1.15.0-rc.0"
+version="v1.15.0"
 
 # Define the OS and architecture combinations
 combinations=(

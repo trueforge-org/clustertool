@@ -109,7 +109,7 @@ apiVersion: clustertool/v1
 kind: ClusterConfig
 clusterName: main
 # renovate: datasource=github-releases depName=siderolabs/talos
-talosVersion: v1.15.0-rc.0
+talosVersion: v1.15.0
 # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
 kubernetesVersion: v1.38.0
 nodes:
