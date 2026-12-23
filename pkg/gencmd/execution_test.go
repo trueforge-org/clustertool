@@ -14,14 +14,15 @@ import (
 func mockExecution(t *testing.T) {
 	t.Helper()
 	oldRun, oldStatus, oldReady, oldGuard, oldDelay := runCommand, checkStatus, waitReady, guardControlPlane, recoveryDelay
-	oldBoot := readBootID
+	oldBoot, oldHealth := readBootID, checkMachineHealth
 	t.Cleanup(func() {
-		readBootID = oldBoot
+		readBootID, checkMachineHealth = oldBoot, oldHealth
 		runCommand, checkStatus, waitReady, guardControlPlane, recoveryDelay = oldRun, oldStatus, oldReady, oldGuard, oldDelay
 	})
 	checkStatus = func(string) (string, error) { return "running", nil }
 	waitReady = func(string) error { return nil }
-	guardControlPlane = func(string) (bool, error) { return true, nil }
+	guardControlPlane = func(string) ([]string, error) { return nil, nil }
+	checkMachineHealth = func(string, string, bool) error { return nil }
 	recoveryDelay = func() {}
 	readBootID = func(string) (string, error) { return "initial-boot", nil }
 }
@@ -66,6 +67,25 @@ func TestExecutionPreservesArgumentsAndMaintenanceEndpoint(t *testing.T) {
 	}
 }
 
+func TestExecutionDoesNotRepeatStreamedStderr(t *testing.T) {
+	mockExecution(t)
+	cause := errors.New("exit status 1")
+	cmd := Command{Args: []string{"talosctl", "upgrade"}, Node: "cp"}
+	runCommand = func(_ []string, silent bool) (string, string, error) {
+		if silent {
+			t.Fatal("expected live command output")
+		}
+		return "output", "pulling image\ndraining node\nx509: certificate signed by unknown authority\n", cause
+	}
+	out, err := executeCommand(cmd)
+	if string(out) != "output" || !errors.Is(err, cause) {
+		t.Fatalf("output=%q, err=%v", out, err)
+	}
+	if want := "node cp, upgrade: exit status 1"; err.Error() != want {
+		t.Fatalf("got %q, want %q", err, want)
+	}
+}
+
 func TestExecutionStopsBeforeNextNodeOnFailure(t *testing.T) {
 	for _, failure := range []string{"command", "recovery", "preflight"} {
 		t.Run(failure, func(t *testing.T) {
@@ -91,23 +111,6 @@ func TestExecutionStopsBeforeNextNodeOnFailure(t *testing.T) {
 				t.Fatalf("continued after %s: %v %v", failure, executed, err)
 			}
 		})
-	}
-}
-
-func TestTwoMemberApplyCannotReboot(t *testing.T) {
-	mockExecution(t)
-	guardControlPlane = func(string) (bool, error) { return false, nil }
-	var executed []string
-	runCommand = func(args []string, _ bool) (string, string, error) { executed = args; return "", "", nil }
-	if err := ExecCmds([]Command{{Args: []string{"talosctl", "apply-config"}, Node: "cp"}}, true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(executed, " "), "--mode=no-reboot") {
-		t.Fatal(executed)
-	}
-	executed = nil
-	if err := ExecCmds([]Command{{Args: []string{"talosctl", "upgrade"}, Node: "cp"}}, true); err == nil || executed != nil {
-		t.Fatal("unsafe upgrade executed")
 	}
 }
 

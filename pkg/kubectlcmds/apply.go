@@ -57,6 +57,7 @@ func applyYAML(k8sClient client.Client, yamlData []byte) error {
     }
 
     // Apply each node to the cluster
+    crds := 0
     for _, node := range nodes {
         obj := &unstructured.Unstructured{}
         if err := yaml.Unmarshal([]byte(node.MustString()), obj); err != nil {
@@ -64,14 +65,25 @@ func applyYAML(k8sClient client.Client, yamlData []byte) error {
             return fmt.Errorf("failed to unmarshal node: %v", err)
         }
         if err := k8sClient.Patch(context.TODO(), obj, client.Apply, client.FieldOwner("kustomize-controller")); err != nil {
-            log.Warn().Err(err).Msg("Failed to apply yaml object... trying again in 15 seconds...")
+            log.Warn().Err(err).Str("kind", obj.GetKind()).Str("name", obj.GetName()).Msg("Failed to apply object, retrying in 15 seconds")
             time.Sleep(15 * time.Second)
             if err := k8sClient.Patch(context.TODO(), obj, client.Apply, client.FieldOwner("kustomize-controller")); err != nil {
-                log.Error().Err(err).Msg("Failed to apply object")
+                log.Error().Err(err).Str("kind", obj.GetKind()).Str("name", obj.GetName()).Msg("Failed to apply object")
                 return fmt.Errorf("failed to apply object: %v", err)
             }
         }
-        log.Info().Msgf("Successfully applied object: %s of kind: %s in namespace: %s", obj.GetName(), obj.GetKind(), obj.GetNamespace())
+        switch obj.GetKind() {
+        case "CustomResourceDefinition":
+            crds++
+            log.Debug().Msgf("Applied CRD %s", obj.GetName())
+        case "Namespace":
+            log.Debug().Msgf("Applied namespace %s", obj.GetName())
+        default:
+            log.Info().Msgf("Successfully applied object: %s of kind: %s in namespace: %s", obj.GetName(), obj.GetKind(), obj.GetNamespace())
+        }
+    }
+    if crds > 0 {
+        log.Info().Msgf("Applied %d CRDs", crds)
     }
 
     log.Debug().Msg("YAML application completed")
@@ -109,7 +121,7 @@ func KubectlApply(ctx context.Context, filePath string) error {
     }
 
     // Filter the logs
-    log.Info().Msg("KubectlApply operation completed")
+    log.Debug().Msg("KubectlApply operation completed")
 
     return nil
 }

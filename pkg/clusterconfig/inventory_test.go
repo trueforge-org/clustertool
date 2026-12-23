@@ -139,6 +139,7 @@ func TestRequiredClusterConfig(t *testing.T) {
 		{"apiVersion: clustertool/v1", "version: 1"},
 		{"${CONTROL1IP}", "${UNDEFINED}"},
 		{"${CONTROL1IP}", "192.0.2.1/24"},
+		{"${CONTROL1IP}", "::ffff:192.0.2.1"},
 	} {
 		if err := os.WriteFile(path, []byte(strings.Replace(string(valid), replacement[0], replacement[1], 1)), 0600); err != nil {
 			t.Fatal(err)

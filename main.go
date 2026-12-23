@@ -51,20 +51,19 @@ func main() {
 
 	// Set zerolog level
 	zerolog.SetGlobalLevel(zerologLevel)
-	log.Logger = log.Output(zerolog.ConsoleWriter{
+
+	// Configure console output
+	consoleWriter := zerolog.ConsoleWriter{
 		Out:        os.Stdout,
-		TimeFormat: time.RFC3339, // Keep this for the timestamp format
-		NoColor:    noColor,      // Set to true if you prefer no color
-	})
+		TimeFormat: time.RFC3339,
+		NoColor:    noColor,
+	}
+	log.Logger = log.Output(consoleWriter)
 
-	// Initialize zerolog with console output
-	zlogger := zerolog.New(os.Stderr).With().Timestamp().Logger()
-
-	// Wrap zerolog with zerologr to create a logr.Logger
-	logger := zerologr.New(&zlogger)
-
-	// Set this logger for dependencies expecting log.SetLogger
-	k8slog.SetLogger(logger)
+	// Configure Kubernetes logging
+	consoleWriter.Out = os.Stderr
+	zlogger := zerolog.New(consoleWriter).With().Timestamp().Logger()
+	k8slog.SetLogger(zerologr.New(&zlogger))
 
 	fmt.Printf("\n%s\n", helper.Logo)
 	fmt.Printf("---\nClusterTool Version: %s\n---\n", Version)

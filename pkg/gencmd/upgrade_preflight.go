@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/Masterminds/semver/v3"
-	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
+	"github.com/trueforge-org/clustertool/pkg/nodestatus"
 	"github.com/trueforge-org/clustertool/pkg/talosconfig"
 	"strings"
 )
@@ -35,12 +35,8 @@ func PreflightUpgrade(commands []Command, kube Command) error {
 		if err := waitReady(node.Address); err != nil {
 			return fmt.Errorf("node %s upgrade preflight: %w", node.Name, err)
 		}
-		canReboot, err := guardControlPlane(node.Address)
-		if err != nil {
+		if _, err := guardControlPlane(node.Address); err != nil {
 			return fmt.Errorf("node %s upgrade quorum preflight: %w", node.Name, err)
-		}
-		if !canReboot {
-			return fmt.Errorf("node %s: rolling upgrade would lose etcd quorum; add a third healthy control plane", node.Name)
 		}
 		image, err := talosconfig.GeneratedNodeValue(talosconfig.NodeConfigPath(node), "UnattendedInstallConfig", "installer", "image")
 		if err != nil {
@@ -54,9 +50,7 @@ func PreflightUpgrade(commands []Command, kube Command) error {
 		if err != nil {
 			return fmt.Errorf("read live Talos version on %s: %w: %s", node.Name, err, strings.TrimSpace(stderr))
 		}
-		if strings.TrimSpace(stderr) != "" {
-			log.Warn().Str("node", node.Name).Msg(strings.TrimSpace(stderr))
-		}
+		nodestatus.LogTalosWarnings(node.Name, stderr)
 		var response struct {
 			Version struct {
 				Tag string `json:"tag"`

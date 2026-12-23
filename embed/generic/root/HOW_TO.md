@@ -1,9 +1,11 @@
-# ClusterTool v5.0: 
+# ClusterTool v5.2.0
 
 **Native Talos configuration**
-This major version uses native Talos 1.14 configuration documents instead of
-Talhelper. Use the new layout below; configuration from older ClusterTool versions
-is not converted automatically. Run the commands from your cluster repository root.
+The templates use native Talos 1.15 configuration documents. Before upgrading,
+review the [release notes](https://github.com/trueforge-org/clustertool/releases).
+ClusterTool does not automatically convert older configurations, including those
+from Talhelper.
+Run the commands from your cluster repository root.
 
 **Flux Operator**
 Flux Operator replaces the previous Flux manifest installation. A FluxInstance
@@ -11,7 +13,11 @@ defines the Flux controllers and the Git repository they synchronize.
 
 ## Before you start
 
-**We strongly recommend a completely fresh cluster bootstrap for this major version.**
+**We strongly recommend a fresh cluster bootstrap when moving to ClusterTool 5.**
+
+Use Talos installation media that match the major and minor version specified by
+`talosVersion` in `talos/clustertool.yaml`. Older installation media may not
+recognize newer machine configuration documents.
 
 Before starting, verify that your VolSync backups and CloudNativePG (CNPG)
 backups are available and accessible, and that you have the credentials required
@@ -109,9 +115,9 @@ apiVersion: clustertool/v1
 kind: ClusterConfig
 clusterName: main
 # renovate: datasource=github-releases depName=siderolabs/talos
-talosVersion: v1.14.0
+talosVersion: v1.15.0
 # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-kubernetesVersion: v1.37.0
+kubernetesVersion: v1.38.0
 nodes:
   - name: control-1
     role: control-plane
@@ -159,9 +165,11 @@ IP, network alias selector, disk selector and installer image.
 Use three control planes if you need control-plane availability during a reboot.
 
 `kubernetesVersion` sets the generated Kubernetes component images unless a custom
-patch overrides an image. Installer patches use `${TALOS_VERSION}` from
-`talosVersion`. This does not change the Talosctl bundled with ClusterTool:
-a different major/minor version produces a warning and asks whether to continue.
+patch overrides an image. `talosVersion` selects the Talos version used to
+generate machine configurations and new cluster secrets. Existing secrets are
+reused. Installer patches use the same version through `${TALOS_VERSION}`.
+ClusterTool still uses its bundled `talosctl` and asks whether to continue
+if its major or minor version differs from the configured version.
 Changing version values alone does not perform an upgrade.
 
 ### Without a VIP
@@ -285,7 +293,8 @@ Flux entry and components are not processed by `genks`.
 ## Flux Operator
 
 Set `GIT_REPOSITORY` in `kubernetes/config/cluster-secrets.sops.yaml` before completing
-`init`. Add the generated `ssh-public-key.txt` to that repository's deploy keys. 
+`init`. Add the public key from `ssh-public-key.txt` as a read-only deploy key
+for that repository.
 Run `clustertool genconfig` and `clustertool encrypt`, then commit and push 
 the configuration before starting bootstrap.
 
@@ -374,8 +383,19 @@ The node reboots and ClusterTool waits for recovery. Without `--talos-only`, the
 command also performs one cluster-wide Kubernetes upgrade, even when you select
 only one node. Use `clustertool talos upgrade all` to upgrade all configured nodes.
 
-A two-control-plane cluster cannot keep etcd quorum during a reboot: rolling
-upgrades are refused and apply is restricted to changes that do not reboot.
+After applying configuration or upgrading an existing control plane, ClusterTool
+checks that the node and its etcd service stay healthy for 30 seconds. It then
+checks all voting members before continuing. A failed check during stabilization
+restarts the 30-second window. If the node does not stabilize within 15 minutes,
+ClusterTool stops.
+
+With two voting etcd members, both must be healthy. ClusterTool asks once before
+upgrading a control plane because each reboot interrupts Kubernetes writes until
+both members recover. Verify your etcd backup first. Without confirmation the
+upgrade stops. With two voters, `apply` still uses `--mode=no-reboot`. On Talos
+1.15 a configuration change can restart etcd and temporarily interrupt quorum
+even without a node reboot.
+
 A single-control-plane upgrade causes temporary control-plane downtime.
 Tuppr independently uses each node's running schematic; it does not read
 `clustertool.yaml`.

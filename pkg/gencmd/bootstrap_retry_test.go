@@ -11,7 +11,7 @@ import (
 )
 
 func TestBootstrapInstallationRecovery(t *testing.T) {
-	for _, scenario := range []string{"recover", "response-lost", "fatal", "timeout"} {
+	for _, scenario := range []string{"recover", "etcd-starting", "response-lost", "fatal", "timeout"} {
 		t.Run(scenario, func(t *testing.T) {
 			old := runBootstrapCommand
 			t.Cleanup(func() { runBootstrapCommand = old })
@@ -35,6 +35,12 @@ func TestBootstrapInstallationRecovery(t *testing.T) {
 				if probes != calls {
 					t.Fatal("bootstrap retried without membership probe")
 				}
+				if scenario == "etcd-starting" {
+					if calls == 1 {
+						return []byte("error executing bootstrap: rpc error: code = FailedPrecondition desc = etcd is not ready yet\n"), cause
+					}
+					return nil, nil
+				}
 				if scenario == "fatal" {
 					return []byte("x509: certificate signed by unknown authority"), cause
 				}
@@ -52,6 +58,10 @@ func TestBootstrapInstallationRecovery(t *testing.T) {
 			}
 			err := waitForBootstrap(ctx, inv, time.Millisecond)
 			switch scenario {
+			case "etcd-starting":
+				if calls != 2 || probes != 2 || err != nil {
+					t.Fatal(calls, probes, err)
+				}
 			case "recover":
 				if err != nil || calls != 3 {
 					t.Fatal(calls, err)
@@ -74,7 +84,7 @@ func TestBootstrapInstallationRecovery(t *testing.T) {
 }
 
 func TestTemporaryBootstrapErrors(t *testing.T) {
-	for _, message := range []string{"connection refused", "connection reset by peer", "bootstrap is not available yet", "i/o timeout", "rpc error: code = Unavailable desc = EOF"} {
+	for _, message := range []string{"connection refused", "connection reset by peer", "bootstrap is not available yet", "etcd is not ready yet", "time is not in sync yet", "i/o timeout", "rpc error: code = Unavailable desc = EOF"} {
 		if !temporaryBootstrapError([]byte(message), errors.New("exit status 1")) {
 			t.Fatal(message)
 		}
@@ -82,6 +92,29 @@ func TestTemporaryBootstrapErrors(t *testing.T) {
 	for _, message := range []string{"invalid configuration", "x509: certificate error", "rpc error: code = PermissionDenied", "rpc error: code = Unauthenticated", "unknown flag", "rpc error: code = Unavailable desc = certificate error"} {
 		if temporaryBootstrapError([]byte(message), errors.New("exit status 1")) {
 			t.Fatal(message)
+		}
+	}
+}
+
+func TestBootstrapPreconditions(t *testing.T) {
+	for reason, retry := range map[string]bool{
+		"bootstrap is not available yet": true,
+		"etcd is not ready yet":          true,
+		"time is not in sync yet":        true,
+		"bootstrap is not allowed during unattended install (phase: pending)":            true,
+		"bootstrap is not allowed during unattended install (phase: installing)":         true,
+		"bootstrap is not allowed during unattended install (phase: waiting-for-reboot)": true,
+		"bootstrap is not allowed during unattended install (phase: failed)":             false,
+		"etcd member left the cluster":                                                   false,
+		"etcd data directory is not empty":                                               false,
+		"etcd is not configured, bootstrap is not possible":                              false,
+		"unrelated failure: connection refused":                                          true,
+		"etcd is not ready yet, check configuration":                                     false,
+		"unknown precondition":                                                           false,
+	} {
+		message := "rpc error: code = FailedPrecondition desc = " + reason
+		if got := temporaryBootstrapError([]byte(message), errors.New("exit status 1")); got != retry {
+			t.Errorf("%s: retry = %v, want %v", reason, got, retry)
 		}
 	}
 }

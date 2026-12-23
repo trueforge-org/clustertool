@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
+	"github.com/trueforge-org/clustertool/pkg/helper"
 )
 
 func bootstrapCommand(inv *clusterconfig.Inventory, operation string, extra ...string) Command {
@@ -74,6 +75,20 @@ func temporaryBootstrapError(out []byte, err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
+	// Talos can report these startup conditions before etcd can bootstrap.
+	for _, detail := range []string{string(out), err.Error()} {
+		reason := strings.ToLower(strings.TrimSpace(detail))
+		if _, desc, ok := strings.Cut(reason, "code = failedprecondition desc = "); ok {
+			reason = desc
+		}
+		switch reason {
+		case "etcd is not ready yet", "time is not in sync yet",
+			"bootstrap is not allowed during unattended install (phase: pending)",
+			"bootstrap is not allowed during unattended install (phase: installing)",
+			"bootstrap is not allowed during unattended install (phase: waiting-for-reboot)":
+			return true
+		}
+	}
 	for _, temporary := range []string{"bootstrap is not available yet", "connection refused", "connection reset", "no route to host", "network is unreachable", "i/o timeout", "transport is closing", "unexpected eof"} {
 		if strings.Contains(message, temporary) {
 			return true
@@ -91,7 +106,8 @@ func bootstrapIfNeeded(inv *clusterconfig.Inventory) error {
 func waitForBootstrap(ctx context.Context, inv *clusterconfig.Inventory, interval time.Duration) error {
 	node := inv.Bootstrap().Address
 	var lastErr error
-	waiting := false
+	defer helper.StartProgress("Waiting for bootstrap on " + node)()
+	var lastReason string
 	certificateWaiting := false
 	reportCertificateWait := func(out []byte, err error) {
 		if !certificateWaiting && shortBootstrapCertificateDelay(out, err) {
@@ -126,6 +142,7 @@ func waitForBootstrap(ctx context.Context, inv *clusterconfig.Inventory, interva
 			}
 			if err == nil {
 				if _, parseErr := parseEtcdMembers(string(out), true); parseErr == nil {
+					log.Info().Str("node", n.Address).Msg("Existing etcd membership confirmed, skipping bootstrap")
 					return nil
 				}
 			}
@@ -137,6 +154,9 @@ func waitForBootstrap(ctx context.Context, inv *clusterconfig.Inventory, interva
 		if cmd.Err != nil {
 			return cmd.Err
 		}
+		if lastReason == "" {
+			log.Info().Str("node", node).Msg("Bootstrapping etcd")
+		}
 		out, err := runBootstrapCommand(ctx, cmd.Args)
 		if err == nil {
 			return nil
@@ -146,9 +166,13 @@ func waitForBootstrap(ctx context.Context, inv *clusterconfig.Inventory, interva
 			return lastErr
 		}
 		reportCertificateWait(out, err)
-		if !waiting {
-			log.Info().Msgf("Waiting for the Talos API and bootstrap availability on %s during installation.", node)
-			waiting = true
+		reason := "Waiting for the Talos API"
+		if _, detail, ok := strings.Cut(string(out), "code = FailedPrecondition desc = "); ok {
+			reason = "Waiting to bootstrap: " + strings.TrimSpace(detail)
+		}
+		if reason != lastReason {
+			log.Info().Str("node", node).Msg(reason)
+			lastReason = reason
 		}
 		log.Debug().Err(lastErr).Msg("Bootstrap not ready; retrying")
 		timer := time.NewTimer(interval)

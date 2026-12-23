@@ -138,9 +138,11 @@ func InstallCharts(charts []HelmChart, repos map[string]*HelmRepo, async bool) e
 		if err != nil {
 			return err
 		}
-		log.Info().Msgf("Bootstrap: Installing %s", release.Metadata.Name)
+		name := release.releaseName()
+		log.Info().Msgf("Installing %s %s", name, version)
+		defer helper.StartProgress("Waiting for Helm release " + name)()
 		if err := HelmInstall(repoURL, chartName, version, chart, release); err != nil {
-			return fmt.Errorf("install chart %s: %w", release.releaseName(), err)
+			return fmt.Errorf("install chart %s: %w", name, err)
 		}
 		return nil
 	}
