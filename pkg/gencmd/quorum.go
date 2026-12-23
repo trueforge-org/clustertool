@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
+	"github.com/trueforge-org/clustertool/pkg/nodestatus"
 	"github.com/trueforge-org/clustertool/pkg/talosconfig"
 	fthelper "github.com/trueforge-org/forgetool/v4/pkg/helper"
 )
@@ -55,9 +56,7 @@ func controlPlaneGuard(address string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read etcd membership on %s: %w: %s", address, err, strings.TrimSpace(stderr))
 	}
-	if strings.TrimSpace(stderr) != "" {
-		log.Warn().Str("node", address).Msg(strings.TrimSpace(stderr))
-	}
+	nodestatus.LogTalosWarnings(address, stderr)
 	hosts, err := etcdMembers(out)
 	if err != nil {
 		return nil, err
@@ -99,9 +98,7 @@ func checkMemberHealth(address string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read etcd service on %s: %w: %s", address, err, strings.TrimSpace(stderr))
 	}
-	if strings.TrimSpace(stderr) != "" {
-		log.Warn().Str("node", address).Msg(strings.TrimSpace(stderr))
-	}
+	nodestatus.LogTalosWarnings(address, stderr)
 	var service struct {
 		Metadata struct {
 			Created string `json:"created"`
