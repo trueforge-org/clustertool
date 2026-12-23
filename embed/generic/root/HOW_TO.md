@@ -1,8 +1,10 @@
 # ClusterTool v5.2.0
 
 **Native Talos configuration**
-The templates use native Talos 1.15 configuration documents. ClusterTool does
-not automatically convert older configurations, including those from Talhelper.
+The templates use native Talos 1.15 configuration documents. Before upgrading,
+review the [release notes](https://github.com/trueforge-org/clustertool/releases).
+ClusterTool does not automatically convert older configurations, including those
+from Talhelper.
 Run the commands from your cluster repository root.
 
 **Flux Operator**
@@ -12,6 +14,10 @@ defines the Flux controllers and the Git repository they synchronize.
 ## Before you start
 
 **We strongly recommend a fresh cluster bootstrap when moving to ClusterTool 5.**
+
+Use Talos installation media that match the major and minor version specified by
+`talosVersion` in `talos/clustertool.yaml`. Older installation media may not
+recognize newer machine configuration documents.
 
 Before starting, verify that your VolSync backups and CloudNativePG (CNPG)
 backups are available and accessible, and that you have the credentials required
@@ -287,7 +293,8 @@ Flux entry and components are not processed by `genks`.
 ## Flux Operator
 
 Set `GIT_REPOSITORY` in `kubernetes/config/cluster-secrets.sops.yaml` before completing
-`init`. Add the generated `ssh-public-key.txt` to that repository's deploy keys. 
+`init`. Add the public key from `ssh-public-key.txt` as a read-only deploy key
+for that repository.
 Run `clustertool genconfig` and `clustertool encrypt`, then commit and push 
 the configuration before starting bootstrap.
 
