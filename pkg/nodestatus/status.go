@@ -3,6 +3,7 @@ package nodestatus
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -23,7 +24,41 @@ func baseStatusCMD(node string) []string {
 
 // These observations only select log levels for this CLI invocation.
 // Every check still queries Talos, including repeated checks on the same node.
-var lastStageLog, lastReadinessLog sync.Map
+var lastStageLog, lastReadinessLog, lastVersionWarning sync.Map
+
+var versionWarning = regexp.MustCompile(`^WARNING: (?:(\S+): )?server version (\S+ is older than client version \S+)$`)
+
+// LogTalosWarnings keeps repeated version warnings from successful node checks at DEBUG.
+func LogTalosWarnings(node, stderr string) {
+	var other strings.Builder
+	logOther := func() {
+		if msg := strings.TrimSpace(other.String()); msg != "" {
+			log.Warn().Str("node", node).Msg(msg)
+		}
+		other.Reset()
+	}
+	for line := range strings.Lines(stderr) {
+		match := versionWarning.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			other.WriteString(line)
+			continue
+		}
+		logOther()
+
+		// Some checks use the node name, while talosctl reports its address.
+		address := match[1]
+		if address == "" {
+			address = node
+		}
+		previous, _ := lastVersionWarning.Swap(address, match[2])
+		level := zerolog.WarnLevel
+		if previous == match[2] {
+			level = zerolog.DebugLevel
+		}
+		log.WithLevel(level).Str("node", address).Msg("Server version " + match[2])
+	}
+	logOther()
+}
 
 func nodeLog(node string, repeated bool) *zerolog.Event {
 	if repeated {
@@ -63,9 +98,7 @@ func CheckStatus(node string) (string, error) {
 			if err2 != nil {
 				return "ERROR", fmt.Errorf("node %s status: %w: %s", node, err2, strings.TrimSpace(stderr2))
 			}
-			if strings.TrimSpace(stderr2) != "" {
-				log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr2))
-			}
+			LogTalosWarnings(node, stderr2)
 			if strings.TrimSpace(out2) != "maintenance" {
 				return "ERROR", fmt.Errorf("node %s reported %q; refusing insecure access outside maintenance", node, strings.TrimSpace(out2))
 			}
@@ -75,9 +108,7 @@ func CheckStatus(node string) (string, error) {
 			return "ERROR", fmt.Errorf("node %s status: %w: %s", node, err, strings.TrimSpace(stderr))
 		}
 	}
-	if strings.TrimSpace(stderr) != "" {
-		log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr))
-	}
+	LogTalosWarnings(node, stderr)
 	stage := strings.TrimSpace(out)
 	logStage(node, stage)
 	return stage, nil
@@ -94,9 +125,7 @@ func CheckReadyStatus(node string, _ bool) (string, error) {
 	if err != nil {
 		return "ERROR", fmt.Errorf("node %s readiness: %w: %s", node, err, strings.TrimSpace(stderr))
 	}
-	if strings.TrimSpace(stderr) != "" {
-		log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr))
-	}
+	LogTalosWarnings(node, stderr)
 	ready := strings.TrimSpace(out)
 	previous, _ := lastReadinessLog.Swap(node, ready)
 	event := nodeLog(node, previous == ready)

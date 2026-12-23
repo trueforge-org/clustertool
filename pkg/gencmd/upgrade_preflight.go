@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/Masterminds/semver/v3"
-	"github.com/rs/zerolog/log"
 	"github.com/trueforge-org/clustertool/pkg/clusterconfig"
+	"github.com/trueforge-org/clustertool/pkg/nodestatus"
 	"github.com/trueforge-org/clustertool/pkg/talosconfig"
 	"strings"
 )
@@ -50,9 +50,7 @@ func PreflightUpgrade(commands []Command, kube Command) error {
 		if err != nil {
 			return fmt.Errorf("read live Talos version on %s: %w: %s", node.Name, err, strings.TrimSpace(stderr))
 		}
-		if strings.TrimSpace(stderr) != "" {
-			log.Warn().Str("node", node.Name).Msg(strings.TrimSpace(stderr))
-		}
+		nodestatus.LogTalosWarnings(node.Name, stderr)
 		var response struct {
 			Version struct {
 				Tag string `json:"tag"`

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +12,56 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+func TestTalosVersionWarnings(t *testing.T) {
+	const (
+		first  = "192.0.2.1"
+		second = "192.0.2.2"
+		older  = "1.15.0-rc.0 is older than client version 1.15.0"
+		newer  = "1.15.0-rc.1 is older than client version 1.15.0"
+		raw    = "WARNING: " + first + ": server version " + older
+		other  = "WARNING: unrelated warning"
+	)
+	logger := log.Logger
+	t.Cleanup(func() {
+		log.Logger = logger
+		lastVersionWarning.Delete(first)
+		lastVersionWarning.Delete(second)
+	})
+	var messages bytes.Buffer
+	log.Logger = zerolog.New(&messages)
+
+	LogTalosWarnings(first, raw)
+	LogTalosWarnings(second, "WARNING: "+second+": server version "+older)
+	LogTalosWarnings("control-1", other+"\r\n"+raw+"\r\n"+other+"\r\n")
+	LogTalosWarnings(first, "WARNING: server version "+newer)
+	LogTalosWarnings(first, raw)
+	LogTalosWarnings(first, "")
+
+	type event struct{ Level, Node, Message string }
+	var got []event
+	for line := range bytes.Lines(messages.Bytes()) {
+		var e event
+		if err := json.Unmarshal(line, &e); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, e)
+	}
+	want := []event{
+		{"warn", first, "Server version " + older},
+		{"warn", second, "Server version " + older},
+		{"warn", "control-1", other},
+		{"debug", first, "Server version " + older},
+		{"warn", "control-1", other},
+		{"warn", first, "Server version " + newer},
+		{"warn", first, "Server version " + older},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestStatusWarningAndInsecureGuard(t *testing.T) {
+	t.Cleanup(func() { lastVersionWarning.Delete("192.168.1.151") })
 	for _, stage := range []string{"maintenance", "running", "", "not maintenance"} {
 		t.Run(stage, func(t *testing.T) {
 			previous, logger := runCommand, log.Logger
@@ -42,7 +92,7 @@ func TestStatusWarningAndInsecureGuard(t *testing.T) {
 			if strings.Contains(messages.String(), "Node is in maintenance mode") != (stage == "maintenance") {
 				t.Fatalf("unexpected maintenance report: %s", messages.String())
 			}
-			if calls != 2 || !strings.Contains(messages.String(), "server version 1.14.0") {
+			if calls != 2 || !strings.Contains(messages.String(), "Server version 1.14.0") {
 				t.Fatalf("calls=%d logs=%s", calls, messages.String())
 			}
 		})

@@ -30,9 +30,7 @@ var readBootID = func(node string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("node %s boot ID: %w: %s", node, err, strings.TrimSpace(stderr))
 	}
-	if strings.TrimSpace(stderr) != "" {
-		log.Warn().Str("node", node).Msg(strings.TrimSpace(stderr))
-	}
+	nodestatus.LogTalosWarnings(node, stderr)
 	id := strings.TrimSpace(out)
 	if id == "" {
 		return "", fmt.Errorf("empty boot ID on %s", node)
