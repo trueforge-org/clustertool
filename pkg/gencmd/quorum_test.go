@@ -244,7 +244,7 @@ func twoMemberUpgradeFixture(t *testing.T, answer string) []Command {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"control-1", "control-2"} {
-		config := "kind: HostnameConfig\nhostname: " + name + "\n---\nkind: UnattendedInstallConfig\ninstaller:\n  image: factory.talos.dev/metal-installer/test:v1.15.0-rc.0\n"
+		config := "kind: HostnameConfig\nhostname: " + name + "\n---\nkind: UnattendedInstallConfig\ninstaller:\n  image: factory.talos.dev/metal-installer/test:v1.15.0\n"
 		if err := os.WriteFile(filepath.Join(helper.TalosGenerated, name+".yaml"), []byte(config), 0600); err != nil {
 			t.Fatal(err)
 		}
