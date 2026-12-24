@@ -21,3 +21,4 @@ ssh-public-key.txt
 !/embed/**
 .DS_Store
 .envrc
+.claude/worktrees/

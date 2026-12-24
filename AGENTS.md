@@ -67,6 +67,25 @@ from generated cluster repositories.
 - Report what was tested and any checks that could not be performed. Do not
   claim a successful bootstrap or platform coverage without evidence.
 
+### Checks CI runs
+
+From `.github/workflows/`. Run the ones that match the change.
+
+| Change | Check | Needs |
+| --- | --- | --- |
+| Go code | `go test ./... -race` | `gcc` for the race detector |
+| Talos generation | `TALOSCTL_INTEGRATION=1 go test ./... -race` | `talosctl`; CI uses the version from `embed/download_talosctl.sh` |
+| `init`, `genconfig`, SOPS | the roundtrip steps of `clustertool.tests.yaml` | a temporary directory, never a real cluster |
+| `embed/generic/kubernetes/**` | `bash .github/scripts/kubeconform.sh embed/generic/kubernetes/apps` | `kubeconform`, `kustomize` |
+| `helm-release.yaml` files | `helmrelease-test.yaml` | a cluster: leave it to CI |
+
+The roundtrip builds the binary, then in an empty temporary directory runs `init`, sets dummy
+values in `kubernetes/config/cluster-secrets.sops.yaml`, runs `init` again and `genconfig`, and
+then, in a throwaway Git repository there, `encrypt`, `checkcrypt` and `decrypt`. Take the exact
+values and checks from the workflow. For kubeconform, CI first creates an empty
+`embed/generic/kubernetes/apps/flux-system/flux-instance/app/deploy-key.sops.yaml` when it is
+missing; remove a file you created for that afterwards.
+
 ## Commits and pull requests
 
 - Write commit messages, PR titles, and descriptions in English. Use
